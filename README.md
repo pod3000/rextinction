@@ -1,8 +1,8 @@
-# Dino Run 3D
+# REXTINCTION
 
 A browser-playable 3D endless runner: a T. rex sprints across an Arizona-style desert from noon to night, through thunderstorms, volcanic eruptions, and falling asteroids.
 
-Play: https://pod3000.github.io/dino-run-3d/
+Play: https://pod3000.github.io/rextinction/
 
 Based on the original [Dino Run 3D](https://github.com/inetzombie/dino-run-3d) by inetzombie ([play the original](https://inetzombie.github.io/dino-run-3d/)).
 

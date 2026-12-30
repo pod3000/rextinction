@@ -1,4 +1,4 @@
-# Credits & Asset Licenses — Dino Run 3D
+# Credits & Asset Licenses — REXTINCTION
 
 All third-party assets are freely licensed and attributed below:
 
