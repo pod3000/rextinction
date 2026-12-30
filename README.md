@@ -1,6 +1,6 @@
 # Dino Run 3D
 
-A browser-playable 3D endless runner: a T. rex sprints across an Arizona-style desert from noon to night.
+A browser-playable 3D endless runner: a T. rex sprints across an Arizona-style desert from noon to night, through thunderstorms, volcanic eruptions, and falling asteroids.
 
 Play: https://inetzombie.github.io/dino-run-3d/
 
@@ -10,6 +10,7 @@ Play: https://inetzombie.github.io/dino-run-3d/
 - **Duck / fast-fall:** Down arrow, S, or swipe down on mobile
 - **Change lanes:** Left / Right arrows, A / D, or swipe left / right
 - **Pause:** P or Escape
+- **After a crash:** Space or tap skips to the explosion, then again to run; R restarts at once
 
 ## Run locally
 
@@ -27,6 +28,7 @@ Open http://localhost:8080. The GitHub Pages workflow restores and verifies thes
 - **T. rex:** [Animated T-Rex Dinosaur Biting Attack Loop](https://sketchfab.com/3d-models/animated-t-rex-dinosaur-biting-attack-loop-5bbcadb7d9274843abb5ada35767dba1) by [LasquetiSpice](https://sketchfab.com/LasquetiSpice), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Modified: converted to metallic-roughness PBR materials, recolored toward grey-brown, and animated procedurally.
 - **Poly Haven (CC0):** [Clarens Midday HDRI](https://polyhaven.com/a/clarens_midday), [Gravelly Sand](https://polyhaven.com/a/gravelly_sand), [Rock Face 03](https://polyhaven.com/a/rock_face_03), and [Namaqualand Rocks 01](https://polyhaven.com/a/namaqualand_rocks_01).
 - **Three.js r170:** [three.js](https://threejs.org/), MIT License. See [vendor/three/LICENSE](vendor/three/LICENSE).
-- Cacti, desert plants, pterosaurs, mesa geometry, and sound effects are generated procedurally.
+- **Sound effects:** mixed from real animal, impact, thunder, rain, and volcano recordings in the USC Cinema / Sunset Editorial sound effects collection on the Internet Archive (CC0).
+- Cacti, desert plants, pterosaurs, mesa geometry, storms, volcanoes, and asteroids are generated procedurally.
 
 See [CREDITS.md](CREDITS.md) for the full asset list.

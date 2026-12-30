@@ -11,15 +11,21 @@ import { DustSystem } from './particles.js';
 import { createSaguaro, createCactusCluster, createRockCluster, createPterosaur, animatePterosaur } from './props.js';
 import { TRexController } from './trex.js';
 import { DesertEnvironment } from './environment.js';
+import { Disasters } from './disasters.js';
+import { Finale } from './finale.js';
 
 const STORAGE_HI_KEY = 'dino_run_3d_hi_score_v1';
 const LANES = [-3.2, 0, 3.2];
 const BASE_SPEED = 17.5;
-const MAX_SPEED = 40.0;
 const GRAVITY = -38.0;
 const JUMP_VEL = 17.2;
 const FAST_FALL_GRAVITY = -92.0;
+const MAX_START_DISTANCE = 99999;
+const BLOOM = 0.18;
+const HEAT_SHIMMER = 0.0012;
+const ROAR_SECONDS = 3.0; // milestones closer together than this share one roar
 
+const { lerp } = THREE.MathUtils;
 const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || window.matchMedia('(pointer: coarse)').matches;
 const isMobile = isTouchDevice || window.innerWidth < 768;
 
@@ -28,7 +34,7 @@ const DesertGradeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uTime: { value: 0 },
-    uHeatStrength: { value: 0.0012 },
+    uHeatStrength: { value: HEAT_SHIMMER },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -53,7 +59,8 @@ const DesertGradeShader = {
 
       // Subtle warm Arizona desert grade (richer sunlit highlights, slight filmic contrast)
       col *= vec3(1.035, 1.005, 0.965);
-      col = mix(col, col * col * (3.0 - 2.0 * col), 0.14);
+      vec3 base = min(col, 1.0); // the curve turns negative on very bright fire and lightning
+      col += (base * base * (3.0 - 2.0 * base) - base) * 0.14;
 
       // Soft cinematic vignette
       vec2 d = vUv - 0.5;
@@ -85,6 +92,8 @@ const finalHiEl = document.getElementById('final-hi');
 const finalSpeedEl = document.getElementById('final-speed');
 const newRecordBadge = document.getElementById('new-record-badge');
 const touchBar = document.getElementById('touch-bar');
+const startAtInputs = document.querySelectorAll('.start-at-input');
+const startAtNotes = document.querySelectorAll('.start-at-note');
 
 const btnStart = document.getElementById('btn-start');
 const btnRestart = document.getElementById('btn-restart');
@@ -116,7 +125,7 @@ const composer = new EffectComposer(renderer);
 const renderPass = new RenderPass(scene, camera);
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2)),
-  0.18, // gentle bloom on sun highlights
+  BLOOM, // gentle bloom on sun highlights
   0.45,
   0.86
 );
@@ -156,6 +165,8 @@ applyQuality();
 const sound = new SoundEngine();
 const dust = new DustSystem(scene, isMobile ? 70 : 120, isMobile ? 100 : 180);
 const env = new DesertEnvironment(scene, renderer, isMobile);
+const disasters = new Disasters({ scene, camera, renderer, env, sound, isMobile });
+const finale = new Finale({ sound, veil: document.getElementById('finale-veil'), isMobile });
 const trex = new TRexController();
 
 // Obstacle Pool (zero GC allocations during gameplay)
@@ -226,6 +237,8 @@ function clearObstacles() {
 // Game state
 let gameState = 'loading';
 let distance = 0;
+let startDistance = 0; // chosen in the menus, used by the next run
+let runStartDistance = 0; // where the current run began
 let highScore = 0;
 try { highScore = parseInt(localStorage.getItem(STORAGE_HI_KEY) || '0', 10) || 0; } catch {}
 let worldSpeed = BASE_SPEED;
@@ -239,6 +252,7 @@ let playerX = 0;
 let playerY = 0;
 let playerVy = 0;
 let isJumping = false;
+let jumpBuffered = false;
 let duckHeldKey = false;
 let duckHeldTouch = false;
 let duckSwipeTimer = 0;
@@ -246,11 +260,13 @@ let laneTilt = 0;
 let spawnTimer = 1.4;
 let camShake = 0;
 let stepShake = 0;
+let roarAge = Infinity; // seconds since the last milestone roar began
 let introAngle = 0;
 let elapsed = 0;
 let strideCheckMode = false;
 
 const _camTarget = new THREE.Vector3();
+const _crashCam = new THREE.Vector3(); // where the camera was when the run ended
 const _camLook = new THREE.Vector3();
 
 let fpsFrames = 0;
@@ -264,6 +280,22 @@ function isDucking() {
 
 function formatScore(n) {
   return String(Math.floor(n)).padStart(5, '0');
+}
+
+function speedAt(meters) {
+  return BASE_SPEED + meters * 0.0115;
+}
+
+function milestoneAfter(m) {
+  return m + (m < 500 ? 100 : 250);
+}
+
+// The start and game over screens each have a field; keep them showing the same value
+function setStartDistance(text, source = null) {
+  const digits = text.replace(/\D/g, '');
+  startDistance = Math.min(MAX_START_DISTANCE, parseInt(digits, 10) || 0);
+  for (const input of startAtInputs) input.value = input === source ? digits : String(startDistance);
+  for (const note of startAtNotes) note.classList.toggle('hidden', startDistance === 0);
 }
 
 function updateHighScoreUI() {
@@ -331,17 +363,21 @@ function spawnWave() {
   }
 }
 
-function triggerJump() {
+function triggerJump(isKeyRepeat = false) {
   if (gameState !== 'playing') return;
   sound.unlock();
-  if (!isJumping) {
-    isJumping = true;
-    playerVy = JUMP_VEL;
-    duckSwipeTimer = 0;
-    trex.triggerRoar(0.85);
-    sound.playJump();
-    dust.emitBurst(playerX, 0, 0, worldSpeed);
+  if (isJumping) {
+    // Save a mid-air press for the landing frame. Auto-repeat from holding the key isn't a new press.
+    if (!isKeyRepeat) jumpBuffered = true;
+    return;
   }
+  jumpBuffered = false;
+  isJumping = true;
+  playerVy = JUMP_VEL;
+  duckSwipeTimer = 0;
+  trex.triggerRoar(0.85);
+  sound.playJump();
+  dust.emitBurst(playerX, 0, 0, worldSpeed);
 }
 
 function triggerDuckPulse() {
@@ -368,16 +404,21 @@ function startGame() {
   dust.reset();
   trex.reset();
 
+  for (const input of startAtInputs) input.blur();
+
   gameState = 'playing';
-  distance = 0;
-  worldSpeed = BASE_SPEED;
-  maxSpeedMult = 1.0;
+  runStartDistance = startDistance;
+  distance = startDistance;
+  worldSpeed = speedAt(distance);
+  maxSpeedMult = worldSpeed / BASE_SPEED;
   nextMilestone = 100;
+  while (nextMilestone <= distance) nextMilestone = milestoneAfter(nextMilestone);
   targetLane = 1;
   playerX = 0;
   playerY = 0;
   playerVy = 0;
   isJumping = false;
+  jumpBuffered = false;
   duckHeldKey = false;
   duckHeldTouch = false;
   duckSwipeTimer = 0;
@@ -387,15 +428,21 @@ function startGame() {
   stepShake = 0;
 
   trex.root.position.set(0, 0, 0);
-  env.updateTimeOfDay(0, dust);
+  const todName = env.updateTimeOfDay(distance, dust);
+  disasters.reset();
+  if (finale.active) {
+    finale.stop();
+    document.body.classList.remove('finale');
+    camera.position.set(3.65, 2.75, 7.5); // back from space
+  }
 
   startScreen.classList.add('hidden');
   pauseScreen.classList.add('hidden');
   gameoverScreen.classList.add('hidden');
   hud.classList.remove('hidden');
   if (isTouchDevice) touchBar.classList.remove('hidden');
-  scoreVal.textContent = formatScore(0);
-  todPill.textContent = 'NOON · 1.0×';
+  scoreVal.textContent = formatScore(distance);
+  todPill.textContent = `${todName} · ${maxSpeedMult.toFixed(1)}×`;
 }
 
 function triggerGameOver() {
@@ -406,7 +453,8 @@ function triggerGameOver() {
 
   const finalDist = Math.floor(distance);
   let isNewRecord = false;
-  if (finalDist > highScore) {
+  // Only runs from 0 m count, otherwise a late start would be an instant record
+  if (runStartDistance === 0 && finalDist > highScore) {
     highScore = finalDist;
     isNewRecord = true;
     try { localStorage.setItem(STORAGE_HI_KEY, String(highScore)); } catch {}
@@ -419,12 +467,23 @@ function triggerGameOver() {
   newRecordBadge.classList.toggle('hidden', !isNewRecord);
 
   touchBar.classList.add('hidden');
-  gameoverScreen.classList.remove('hidden');
+  milestoneToast.classList.add('hidden');
+  document.body.classList.add('finale');
+  _crashCam.copy(camera.position);
+  finale.start(`#${env.fog.color.getHexString()}`); // the game over screen appears once the Earth has exploded
+}
+
+// Space or a tap during the finale skips ahead to the explosion; after that it starts a new run
+function advanceGameOver() {
+  if (finale.time < 0.8) return; // a late, panicked jump press isn't a request to skip
+  if (!finale.exploded) finale.skip();
+  else if (finale.titleReady) startGame();
 }
 
 function togglePause() {
   if (gameState === 'playing') {
     gameState = 'paused';
+    sound.setRain(0); // picks up again on the next running frame
     pauseScreen.classList.remove('hidden');
     touchBar.classList.add('hidden');
   } else if (gameState === 'paused') {
@@ -436,10 +495,19 @@ function togglePause() {
 
 // Keyboard input
 window.addEventListener('keydown', (e) => {
+  // While typing a start distance, keys belong to the field; Enter or Space starts the run
+  if (e.target instanceof HTMLInputElement) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      startGame();
+    }
+    return;
+  }
   if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
     e.preventDefault();
-    if (gameState === 'start' || gameState === 'gameover') startGame();
-    else if (gameState === 'playing') triggerJump();
+    if (gameState === 'start') startGame();
+    else if (gameState === 'gameover' && !e.repeat) advanceGameOver();
+    else if (gameState === 'playing') triggerJump(e.repeat);
   } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
     e.preventDefault();
     if (!duckHeldKey && gameState === 'playing') {
@@ -489,6 +557,10 @@ canvas.addEventListener('touchend', () => {
   if (!touchHandled && gameState === 'playing') triggerJump();
 }, { passive: true });
 
+canvas.addEventListener('click', () => {
+  if (gameState === 'gameover') advanceGameOver();
+});
+
 touchJump.addEventListener('pointerdown', (e) => { e.preventDefault(); triggerJump(); });
 touchDuck.addEventListener('pointerdown', (e) => {
   e.preventDefault();
@@ -506,6 +578,12 @@ btnPause.addEventListener('click', togglePause);
 btnResume.addEventListener('click', togglePause);
 btnPauseRestart.addEventListener('click', startGame);
 
+for (const input of startAtInputs) {
+  input.addEventListener('focus', () => input.select());
+  input.addEventListener('input', () => setStartDistance(input.value, input));
+  input.addEventListener('blur', () => setStartDistance(input.value));
+}
+
 btnSound.addEventListener('click', () => {
   sound.unlock();
   sound.setMuted(!sound.muted);
@@ -517,18 +595,36 @@ btnQuality.addEventListener('click', () => {
   applyQuality();
 });
 
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) sound.setRain(0); // frames stop in a background tab, so the rain would never end
+});
+
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   applyQuality();
 });
 
+// time: seconds on any steady clock. strength: 1 is a full roar.
+function shakeCamera(time, strength) {
+  if (strength <= 0.001) return;
+  camera.rotateX((Math.sin(time * 83) + Math.sin(time * 127)) * 0.0035 * strength);
+  camera.rotateZ((Math.sin(time * 71) + Math.sin(time * 109)) * 0.003 * strength);
+}
+
 function renderFrame() {
+  const { inSpace } = finale;
+  const shownScene = inSpace ? finale.scene : scene;
+  const shownCamera = inSpace ? finale.camera : camera;
   if (usePostFX) {
+    renderPass.scene = shownScene;
+    renderPass.camera = shownCamera;
+    bloomPass.strength = inSpace ? finale.bloom : BLOOM;
+    gradePass.uniforms.uHeatStrength.value = inSpace ? 0 : HEAT_SHIMMER;
     gradePass.uniforms.uTime.value = elapsed;
     composer.render();
   } else {
-    renderer.render(scene, camera);
+    renderer.render(shownScene, shownCamera);
   }
 }
 
@@ -571,6 +667,8 @@ function tick(now) {
     return;
   }
 
+  roarAge += dt;
+
   if (toastTimer > 0) {
     toastTimer -= dt;
     if (toastTimer <= 0) milestoneToast.classList.add('hidden');
@@ -598,7 +696,7 @@ function tick(now) {
   }
 
   if (gameState === 'playing') {
-    worldSpeed = Math.min(MAX_SPEED, BASE_SPEED + distance * 0.0115);
+    worldSpeed = speedAt(distance);
     const speedMult = worldSpeed / BASE_SPEED;
     if (speedMult > maxSpeedMult) maxSpeedMult = speedMult;
 
@@ -607,13 +705,20 @@ function tick(now) {
 
     const todName = env.updateTimeOfDay(distance, dust);
     todPill.textContent = `${todName} · ${speedMult.toFixed(1)}×`;
+    disasters.update(dt, worldSpeed, distance, true);
 
     if (distance >= nextMilestone) {
-      sound.playMilestone();
+      if (roarAge >= ROAR_SECONDS) {
+        roarAge = 0;
+        sound.playRoar();
+        trex.startRoar();
+      }
       showToast(`${nextMilestone} m!`);
-      nextMilestone += nextMilestone < 500 ? 100 : 250;
+      nextMilestone = milestoneAfter(nextMilestone);
     }
 
+    const prevX = playerX;
+    const prevY = playerY;
     const targetX = LANES[targetLane];
     const dx = targetX - playerX;
     playerX += dx * Math.min(1, dt * 13);
@@ -628,8 +733,9 @@ function tick(now) {
         playerVy = 0;
         isJumping = false;
         stepShake = 0.22;
-        sound.playStep(1.4);
-        dust.emitBurst(playerX, 0, 0, worldSpeed);
+        sound.playLanding();
+        if (jumpBuffered) triggerJump();
+        else dust.emitBurst(playerX, 0, 0, worldSpeed);
       }
     }
 
@@ -639,7 +745,7 @@ function tick(now) {
     const animState = isJumping ? 'jump' : (isDucking() ? 'duck' : 'run');
     trex.update(dt, animState, worldSpeed, laneTilt, (side) => {
       stepShake = Math.max(stepShake, 0.075);
-      sound.playStep(1.0);
+      sound.playStep(side);
       dust.emitFootstep(playerX + side * 0.48, 0, 0.35, worldSpeed, 1.05);
     });
 
@@ -650,25 +756,33 @@ function tick(now) {
       spawnTimer = minGap + Math.random() * 0.65;
     }
 
-    const pMinX = playerX - 0.66;
-    const pMaxX = playerX + 0.66;
-    const pMinY = playerY + 0.14;
-    const pMaxY = playerY + (isDucking() ? 1.58 : 2.82);
+    const pHeight = isDucking() ? 1.58 : 2.82;
     const pMinZ = -0.92;
     const pMaxZ = 0.85;
 
     for (let i = activeObstacles.length - 1; i >= 0; i--) {
       const o = activeObstacles[i];
-      o.mesh.position.z += worldSpeed * o.speedMult * dt;
+      const move = worldSpeed * o.speedMult * dt;
+      o.mesh.position.z += move;
       if (o.type === 'ptero') animatePterosaur(o.mesh, dt, 0);
 
       const ox = o.mesh.position.x;
       const oz = o.mesh.position.z;
-      if (
-        pMaxX > ox - o.hw && pMinX < ox + o.hw &&
-        pMaxZ > oz - o.hd && pMinZ < oz + o.hd &&
-        pMaxY > o.yMin && pMinY < o.yMax
-      ) {
+
+      // At high speed an obstacle can jump right past the player in one frame, so check
+      // along the way in steps of at most 1 m, not just where it ends up
+      const steps = Math.max(1, Math.ceil(move));
+      let hit = false;
+      for (let s = 1; s <= steps && !hit; s++) {
+        const k = s / steps;
+        const z = oz - move * (1 - k);
+        const px = prevX + (playerX - prevX) * k;
+        const py = prevY + (playerY - prevY) * k;
+        hit = px + 0.66 > ox - o.hw && px - 0.66 < ox + o.hw &&
+          pMaxZ > z - o.hd && pMinZ < z + o.hd &&
+          py + pHeight > o.yMin && py + 0.14 < o.yMax;
+      }
+      if (hit) {
         triggerGameOver();
         break;
       }
@@ -704,16 +818,36 @@ function tick(now) {
     camera.position.lerp(_camTarget, Math.min(1, dt * 8.0));
     _camLook.set(playerX * 0.32, 1.85 + playerY * 0.24, -7.2);
     camera.lookAt(_camLook);
+
+    // The roar rattles the view for as long as it's loud
+    shakeCamera(roarAge, THREE.MathUtils.smoothstep(roarAge, 0, 0.6) * (1 - THREE.MathUtils.smoothstep(roarAge, 1.3, 2.3)));
+    shakeCamera(elapsed, disasters.shake * 1.4);
   } else if (gameState === 'gameover') {
+    finale.update(dt);
+    if (finale.titleReady) gameoverScreen.classList.remove('hidden');
+    if (finale.inSpace) {
+      sound.setRain(0);
+      finale.frame(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
+      renderFrame();
+      return;
+    }
+
     trex.update(dt, 'gameover', 0, laneTilt, null);
+    env.updateTimeOfDay(distance, dust);
+    disasters.update(dt, 0, distance, false);
     env.update(dt, 0);
     dust.update(dt);
-    if (camShake > 0) {
-      camShake = Math.max(0, camShake - dt * 1.4);
-      camera.position.x += (Math.random() - 0.5) * camShake * 0.5;
-      camera.position.y += (Math.random() - 0.5) * camShake * 0.35;
-    }
-    camera.lookAt(playerX * 0.4, 1.7, -3.5);
+
+    // Rocket straight up from the crash until the ground is lost in haze
+    const climb = finale.climb ** 3;
+    env.fog.density *= 1 + climb * 1.5;
+    camera.position.lerpVectors(_crashCam, _camTarget.set(playerX, 170, -16), climb);
+    camShake = Math.max(0, camShake - dt * 1.4);
+    camera.position.x += (Math.random() - 0.5) * camShake * 0.5;
+    camera.position.y += (Math.random() - 0.5) * camShake * 0.35;
+    camera.lookAt(playerX * lerp(0.4, 1, climb), 1.7 * (1 - climb), lerp(-3.5, -20, climb));
+    camera.rotateZ(climb * 0.6);
+    shakeCamera(elapsed, disasters.shake);
   }
 
   renderFrame();
@@ -729,6 +863,7 @@ window.__DINO_DEBUG__ = {
     fps: currentFps,
     isJumping,
     isDucking: isDucking(),
+    roarPose: Number(trex.roarPose.toFixed(2)),
     lane: targetLane,
     playerY: Number(playerY.toFixed(2)),
     activeObstacles: activeObstacles.length,
@@ -750,6 +885,8 @@ window.__DINO_DEBUG__ = {
     return !!o;
   },
   clearObstacles,
+  disasters,
+  finale,
   // Deterministic close-up side-3/4 stride contact sheet helper
   setStrideFrame: (phase) => {
     strideCheckMode = true;
@@ -772,6 +909,19 @@ window.__DINO_DEBUG__ = {
   },
 };
 
+// The exploding Earth's shaders take a couple of seconds to compile, so do it in the background
+async function prepareFinale() {
+  renderer.setRenderTarget(usePostFX ? composer.renderTarget1 : null); // shaders differ between the two
+  const compiled = renderer.compileAsync(finale.scene, finale.camera);
+  renderer.setRenderTarget(null);
+  await compiled;
+  if (gameState !== 'start') return;
+  finale.warmUp(() => {
+    finale.frame(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
+    renderFrame();
+  });
+}
+
 async function boot() {
   const gltfLoader = new GLTFLoader();
   const rgbeLoader = new RGBELoader();
@@ -782,6 +932,7 @@ async function boot() {
     const [_, rocksGltf] = await Promise.all([
       trex.load(gltfLoader, './assets/trex.glb'),
       gltfLoader.loadAsync('./assets/rocks/namaqualand_rocks_01_1k.gltf').catch(() => null),
+      sound.loadSamples('./assets/audio/').catch((err) => console.warn('Some sounds are unavailable:', err)),
     ]);
 
     const rockPrototypes = [];
@@ -814,6 +965,7 @@ async function boot() {
 
     lastTime = performance.now();
     requestAnimationFrame(tick);
+    prepareFinale();
   } catch (err) {
     console.error('Boot failed:', err);
     loadingStatus.textContent = 'Failed to load assets: ' + err.message;

@@ -16,6 +16,16 @@ const BONE_KEYS = [
   'Tail01', 'Tail02', 'Tail03', 'Tail04', 'Tail05', 'Tail06', 'Tail07', 'Tail08',
 ];
 
+const ROAR_POSE_SECONDS = 2.1;
+// Turn the head toward the chase camera and roll it so the open jaw is visible
+const ROAR_TURN = 0.95;
+const ROAR_ROLL = -0.9;
+
+// How far into the roar pose to be: rear up, hold, settle back into the sprint
+function roarEnvelope(t) {
+  return THREE.MathUtils.smoothstep(t, 0, 0.4) * (1 - THREE.MathUtils.smoothstep(t, 1.5, ROAR_POSE_SECONDS));
+}
+
 export class TRexController {
   constructor() {
     this.root = new THREE.Group();
@@ -27,6 +37,9 @@ export class TRexController {
     this.jumpBlend = 0;
     this.crashTime = 0;
     this.roarAmount = 0;
+    this.roarTime = -1; // seconds into a milestone roar, -1 when not roaring
+    this.roarShown = false;
+    this.roarPose = 0;
     this.baseY = 0;
     this.boundCount = 0;
   }
@@ -103,12 +116,20 @@ export class TRexController {
     this.roarAmount = Math.max(this.roarAmount, amount);
   }
 
+  // Full milestone roar. Jumping or ducking cancels it.
+  startRoar() {
+    this.roarTime = 0;
+    this.roarShown = false;
+  }
+
   reset() {
     this.runPhase = 0;
     this.duckBlend = 0;
     this.jumpBlend = 0;
     this.crashTime = 0;
     this.roarAmount = 0;
+    this.roarTime = -1;
+    this.roarPose = 0;
     if (this.model) {
       this.model.rotation.set(0, Math.PI, 0);
       this.model.position.set(0, this.baseY, 0);
@@ -132,23 +153,28 @@ export class TRexController {
     this.model.rotation.y = Math.PI - laneTilt * 0.14;
     this.model.rotation.x = jumpBlend * 0.10 - duckBlend * 0.08;
 
+    // Milestone roar: chest up, head thrown back and turned toward the camera, shaking
+    const roar = this.roarPose;
+    const roarShake = Math.sin(p * 3.3) * 0.07 * roar;
+    const roarTurn = ROAR_TURN * roar + roarShake;
+
     // Predatory forward sprint lean + rhythmic spine bob
     const sprintLean = 0.22 + duckBlend * 0.44 - jumpBlend * 0.16;
     const stepBob = Math.sin(p * 2) * 0.065 * (1 - jumpBlend);
     const hipYaw = Math.cos(p) * 0.085 * (1 - jumpBlend);
 
-    this._rotBone('Spine', sprintLean + stepBob, hipYaw);
-    this._rotBone('Spine1', 0.08 + duckBlend * 0.14 + stepBob * 0.5, hipYaw * 0.5);
-    this._rotBone('Spine2', 0.06 + duckBlend * 0.12, -hipYaw * 0.3);
+    this._rotBone('Spine', sprintLean + stepBob - roar * 0.34, hipYaw);
+    this._rotBone('Spine1', 0.08 + duckBlend * 0.14 + stepBob * 0.5 - roar * 0.12, hipYaw * 0.5);
+    this._rotBone('Spine2', 0.06 + duckBlend * 0.12 - roar * 0.10, -hipYaw * 0.3);
 
     // Counter-bobbing neck & stabilized head
-    this._rotBone('Neck', -0.10 - duckBlend * 0.18 - stepBob * 0.9, -hipYaw * 0.65);
-    this._rotBone('Neck1', -0.06 - duckBlend * 0.10 - stepBob * 0.5);
-    this._rotBone('Neck2', -0.05 - duckBlend * 0.08);
-    this._rotBone('Head', -0.12 - duckBlend * 0.14 - stepBob * 0.6, -hipYaw * 0.5);
+    this._rotBone('Neck', -0.10 - duckBlend * 0.18 - stepBob * 0.9 - roar * 0.20, -hipYaw * 0.65 + roarTurn * 0.4);
+    this._rotBone('Neck1', -0.06 - duckBlend * 0.10 - stepBob * 0.5 - roar * 0.08, roarTurn * 0.3, ROAR_ROLL * roar * 0.35);
+    this._rotBone('Neck2', -0.05 - duckBlend * 0.08, roarTurn * 0.3, ROAR_ROLL * roar * 0.35);
+    this._rotBone('Head', -0.12 - duckBlend * 0.14 - stepBob * 0.6 - roar * 0.30, -hipYaw * 0.5 + roarTurn * 0.5, ROAR_ROLL * roar * 0.5);
 
     // Open roaring jaw during sprint (matching reference image!)
-    const jawOpen = 0.34 + Math.max(0, Math.sin(p * 0.5)) * 0.12 + this.roarAmount * 0.28 + jumpBlend * 0.24;
+    const jawOpen = 0.34 + Math.max(0, Math.sin(p * 0.5)) * 0.12 + this.roarAmount * 0.28 + jumpBlend * 0.24 + roar * 0.6;
     this._rotBone('Jaw', jawOpen);
 
     // Tiny arms tucked and pumping counter to legs
@@ -255,7 +281,8 @@ export class TRexController {
       return;
     }
 
-    const strideFreq = 7.4 + (worldSpeed - 17.5) * 0.24;
+    // Speed has no upper limit, but legs faster than this (about 5x) just flicker
+    const strideFreq = Math.min(24, 7.4 + (worldSpeed - 17.5) * 0.24);
     const prevPhase = this.runPhase;
     this.runPhase += dt * strideFreq * (1 - this.jumpBlend * 0.55);
 
@@ -267,6 +294,15 @@ export class TRexController {
         onFootstep(plantNow % 2 === 0 ? -1 : 1);
       }
     }
+
+    // A milestone reached mid-jump or mid-duck waits, and joins the roar partway on landing
+    if (this.roarTime >= 0) {
+      this.roarTime += dt;
+      if (state === 'run') this.roarShown = true;
+      if (this.roarTime > ROAR_POSE_SECONDS || (this.roarShown && state !== 'run')) this.roarTime = -1;
+    }
+    const roarTarget = this.roarTime >= 0 && state === 'run' ? roarEnvelope(this.roarTime) : 0;
+    this.roarPose += (roarTarget - this.roarPose) * Math.min(1, dt * 16);
 
     this.applyRunPose(this.runPhase, this.duckBlend, this.jumpBlend, laneTilt);
   }

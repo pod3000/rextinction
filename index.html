@@ -61,6 +61,12 @@
         <div class="ctrl-item"><kbd>←</kbd> <kbd>→</kbd> / <b>Swipe</b><span>Dodge Lanes</span></div>
       </div>
 
+      <div class="start-at">
+        <label for="start-at-menu">Start at</label>
+        <input id="start-at-menu" class="start-at-input" type="text" inputmode="numeric" maxlength="5" value="0" autocomplete="off" />
+        <span>m</span>
+      </div>
+      <div class="start-at-note hidden">Only runs from 0 m count toward your best</div>
       <button id="btn-start" class="primary-btn">RUN NOW</button>
       <div id="start-hi" class="start-hi hidden">Best Run: <strong id="start-hi-val">0</strong> m</div>
     </div>
@@ -80,11 +86,14 @@
     </div>
   </div>
 
+  <!-- Clouds and flash for the game over sequence -->
+  <div id="finale-veil" class="finale-veil"></div>
+
   <!-- Game Over Screen -->
-  <div id="gameover-screen" class="overlay hidden">
+  <div id="gameover-screen" class="overlay gameover-overlay hidden">
+    <h1 class="gameover-title">GAME OVER</h1>
     <div class="panel gameover-panel">
       <div id="new-record-badge" class="record-badge hidden">★ NEW HIGH SCORE ★</div>
-      <h2>WIPEOUT!</h2>
       <div class="stats-row">
         <div class="stat">
           <div class="stat-label">DISTANCE</div>
@@ -99,8 +108,15 @@
           <div class="stat-value"><span id="final-speed">1.0</span>×</div>
         </div>
       </div>
-      <button id="btn-restart" class="primary-btn">PLAY AGAIN</button>
-      <div class="hint-line">Press <kbd>Space</kbd> or tap to run again</div>
+      <div class="gameover-actions">
+        <div class="start-at">
+          <label for="start-at-gameover">Start at</label>
+          <input id="start-at-gameover" class="start-at-input" type="text" inputmode="numeric" maxlength="5" value="0" autocomplete="off" />
+          <span>m</span>
+        </div>
+        <button id="btn-restart" class="primary-btn">PLAY AGAIN</button>
+      </div>
+      <div class="start-at-note hidden">Only runs from 0 m count toward your best</div>
     </div>
   </div>
 

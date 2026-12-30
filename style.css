@@ -294,6 +294,43 @@ kbd {
   font-weight: 700;
 }
 
+.start-at {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  font-size: 14px;
+  font-weight: 700;
+  color: rgba(255, 244, 230, 0.9);
+}
+
+.start-at-input {
+  width: 88px;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font: inherit;
+  font-size: 16px; /* below 16px iOS zooms the page on focus */
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.start-at-input:focus {
+  outline: 2px solid #ffae42;
+  outline-offset: 1px;
+}
+
+.start-at-note {
+  margin: -6px 0 14px;
+  font-size: 12px;
+  color: #ffd89b;
+}
+
 .primary-btn, .secondary-btn {
   border: none;
   border-radius: 14px;
@@ -354,11 +391,74 @@ kbd {
 }
 
 /* Game over */
-.gameover-panel h2 {
-  font-size: 32px;
+.finale-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.finale .hud-left { visibility: hidden; }
+.finale .score-box, .finale #btn-pause { display: none; }
+
+/* The title and panel keep to the edges so the exploding Earth stays in view between them */
+.gameover-overlay {
+  justify-content: space-between;
+  padding: max(8vh, 52px) 20px max(24px, env(safe-area-inset-bottom));
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.35) 0%, transparent 35%, transparent 60%, rgba(0, 0, 0, 0.45) 100%);
+}
+
+.gameover-title {
+  font-size: clamp(44px, 13vw, 150px);
   font-weight: 900;
-  letter-spacing: 0.08em;
-  color: #ffcf87;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  white-space: nowrap;
+  color: #fff3dc;
+  text-shadow: 0 0 18px rgba(255, 170, 60, 0.95), 0 0 60px rgba(255, 90, 20, 0.85), 0 6px 0 rgba(120, 24, 4, 0.9);
+  animation: titleSlam 0.55s cubic-bezier(0.15, 0.9, 0.25, 1.15) both;
+}
+
+@keyframes titleSlam {
+  from { opacity: 0; transform: scale(3.2); }
+  60% { opacity: 1; }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.gameover-panel {
+  max-width: 620px;
+  padding: 18px 20px;
+  background: rgba(16, 11, 9, 0.6);
+  animation: panelRise 0.5s ease 0.55s both;
+}
+
+@keyframes panelRise {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gameover-title, .gameover-panel { animation: none; }
+}
+
+.gameover-panel .stats-row {
+  margin: 0 0 14px;
+}
+
+.gameover-actions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.gameover-actions .start-at {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.gameover-panel .start-at-note {
+  margin: 10px 0 0;
 }
 
 .record-badge {
@@ -439,6 +539,19 @@ kbd {
   transform: scale(0.95);
 }
 
+/* Phones in landscape: drop the blurb so the start button stays on screen */
+@media (max-height: 520px) {
+  .subtitle { display: none; }
+  .game-title { margin-bottom: 14px; }
+  .panel { padding: 16px 22px; }
+  .controls-grid { margin-bottom: 14px; }
+  .gameover-overlay { padding: 14px 20px 12px; }
+  .gameover-title { font-size: min(13vw, 17vh); }
+  .gameover-panel { padding: 10px 14px; }
+  .gameover-panel .stats-row { margin-bottom: 10px; }
+  .gameover-panel .stat { padding: 6px; }
+}
+
 @media (max-width: 520px) {
   .hud {
     padding: max(10px, env(safe-area-inset-top)) 10px 8px;
@@ -447,6 +560,7 @@ kbd {
   .score-box { padding: 5px 10px; }
   .pill { font-size: 10px; padding: 5px 8px; }
   .hud-left, .hud-right { gap: 5px; }
+  .gameover-actions { flex-direction: column; gap: 12px; }
   .icon-btn { height: 34px; min-width: 34px; font-size: 13px; }
   .panel { padding: 22px 18px; }
   .controls-grid { grid-template-columns: 1fr; gap: 6px; }

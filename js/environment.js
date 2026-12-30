@@ -75,6 +75,18 @@ const HORIZON_START_Z = -150;
 const HORIZON_RECYCLE_Z = -90;
 const MESA_CYCLE = 180;
 
+const GROUND_Z = -90;
+
+// Height of the sand at a world position: flat along the track, rising into dunes on both sides
+export function duneHeight(x, z) {
+  const absX = Math.abs(x);
+  if (absX <= 6.8) return 0;
+  const lz = z - GROUND_Z;
+  const edge = Math.min(1, (absX - 6.8) / 22.0);
+  const dune = (Math.sin(x * 0.08 + lz * 0.04) * 1.6 + Math.cos(x * 0.045 - lz * 0.03) * 1.4 + 1.5);
+  return edge * edge * dune;
+}
+
 function createCloudTexture() {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 128;
@@ -206,6 +218,12 @@ export class DesertEnvironment {
       uHorizon: { value: TOD_PRESETS[0].horizon.clone() },
       uSunDir: { value: TOD_PRESETS[0].sunPos.clone().normalize() },
       uSunColor: { value: TOD_PRESETS[0].sunColor.clone() },
+      // Driven by disasters.js
+      uStorm: { value: 0 },
+      uStormColor: { value: new THREE.Color() },
+      uFlash: { value: 0 },
+      uFlashDir: { value: new THREE.Vector3(0, 0.3, -1).normalize() },
+      uSkyTime: { value: 0 },
     };
 
     const skyMat = new THREE.ShaderMaterial({
@@ -226,7 +244,25 @@ export class DesertEnvironment {
         uniform vec3 uHorizon;
         uniform vec3 uSunDir;
         uniform vec3 uSunColor;
+        uniform vec3 uStormColor;
+        uniform vec3 uFlashDir;
+        uniform float uStorm;
+        uniform float uFlash;
+        uniform float uSkyTime;
         varying vec3 vWorldDir;
+
+        float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        float noise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+        }
+        float billow(vec2 p) {
+          float v = 0.0, a = 0.5;
+          for (int i = 0; i < ${this.isMobile ? 3 : 5}; i++) { v += a * noise(p); p = p * 2.03 + 17.0; a *= 0.5; }
+          return v;
+        }
+
         void main() {
           vec3 d = normalize(vWorldDir);
           float h = clamp(d.y, 0.0, 1.0);
@@ -235,6 +271,17 @@ export class DesertEnvironment {
           float halo = pow(sunDot, 12.0) * 0.45;
           float disc = smoothstep(0.9965, 0.999, sunDot) * 1.4;
           col += uSunColor * (halo + disc);
+
+          if (uStorm > 0.001) {
+            // A flat deck of storm cloud overhead that rolls in patch by patch and thins into haze at the horizon
+            vec2 p = d.xz / (h + 0.16) * 1.3 + vec2(0.05, -0.14) * uSkyTime;
+            float n = billow(p + billow(p * 0.6) * 0.9);
+            vec3 cloud = uStormColor * mix(0.4, 1.6, smoothstep(0.25, 0.75, n));
+            float toward = max(dot(d, uFlashDir), 0.0);
+            cloud += vec3(0.65, 0.75, 1.0) * uFlash * (0.10 + 1.1 * pow(toward, 14.0)) * (0.35 + n);
+            float cover = smoothstep(1.0 - uStorm, 1.3 - uStorm, n + 0.3) * smoothstep(0.0, 0.14, h);
+            col = mix(col, cloud, cover);
+          }
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -476,16 +523,7 @@ export class DesertEnvironment {
     groundGeo.rotateX(-Math.PI * 0.5);
     const pos = groundGeo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      const absX = Math.abs(x);
-      let y = 0;
-      if (absX > 6.8) {
-        const edge = Math.min(1, (absX - 6.8) / 22.0);
-        const dune = (Math.sin(x * 0.08 + z * 0.04) * 1.6 + Math.cos(x * 0.045 - z * 0.03) * 1.4 + 1.5);
-        y = edge * edge * dune;
-      }
-      pos.setY(i, y);
+      pos.setY(i, duneHeight(pos.getX(i), pos.getZ(i) + GROUND_Z));
     }
     groundGeo.computeVertexNormals();
     groundGeo.setAttribute('uv1', groundGeo.attributes.uv);
@@ -497,7 +535,7 @@ export class DesertEnvironment {
     });
 
     this.ground = new THREE.Mesh(groundGeo, groundMat);
-    this.ground.position.set(0, 0, -90);
+    this.ground.position.set(0, 0, GROUND_Z);
     this.ground.receiveShadow = true;
     this.scene.add(this.ground);
 
