@@ -342,10 +342,6 @@ function isDucking() {
   return !isJumping && (duckHeldKey || duckHeldTouch || duckSwipeTimer > 0);
 }
 
-function formatScore(n) {
-  return String(Math.floor(n)).padStart(5, '0');
-}
-
 // The ranking server knows this curve too: change it in leaderboard/worker.js as well
 function speedAt(meters) {
   return BASE_SPEED + meters * 0.0115;
@@ -364,7 +360,7 @@ function setStartDistance(text, source = null) {
 }
 
 function updateHighScoreUI() {
-  hiScoreVal.textContent = formatScore(highScore);
+  hiScoreVal.textContent = Math.floor(highScore);
   if (highScore > 0) {
     startHi.classList.remove('hidden');
     startHiVal.textContent = Math.floor(highScore).toString();
@@ -507,7 +503,7 @@ function startGame() {
   gameoverScreen.classList.add('hidden');
   hud.classList.remove('hidden');
   if (isTouchDevice) touchBar.classList.remove('hidden');
-  scoreVal.textContent = formatScore(distance);
+  scoreVal.textContent = Math.floor(distance);
   todPill.textContent = `${todName} · ${maxSpeedMult.toFixed(1)}×`;
 }
 
@@ -767,7 +763,7 @@ function update(dt) {
     if (speedMult > maxSpeedMult) maxSpeedMult = speedMult;
 
     distance += worldSpeed * dt * 0.65;
-    scoreVal.textContent = formatScore(distance);
+    scoreVal.textContent = Math.floor(distance);
 
     const todName = env.updateTimeOfDay(distance, dust);
     const todText = `${todName} · ${speedMult.toFixed(1)}×`;
