@@ -8,12 +8,13 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SoundEngine } from './audio.js';
 import { DustSystem } from './particles.js';
-import { createSaguaro, createCactusCluster, createRockCluster, createPterosaur, animatePterosaur } from './props.js';
+import { createSaguaro, createCactusCluster, createRockCluster, createPterosaur, createShadowDisc, animatePterosaur } from './props.js';
 import { TRexController } from './trex.js';
 import { DesertEnvironment } from './environment.js';
 import { Disasters } from './disasters.js';
 import { Finale, paintTitleGlow } from './finale.js';
 import { Leaderboard } from './leaderboard.js';
+import { AutoQuality } from './autoquality.js';
 
 const STORAGE_HI_KEY = 'dino_run_3d_hi_score_v1';
 const LANES = [-3.2, 0, 3.2];
@@ -25,6 +26,16 @@ const MAX_START_DISTANCE = 99999;
 const BLOOM = 0.18;
 const HEAT_SHIMMER = 0.0012;
 const ROAR_SECONDS = 3.0; // milestones closer together than this share one roar
+const MAX_STEP = 0.05; // the longest stretch of game time worked out in one go
+
+// Graphics levels, best first. HIGH is the first and LOW the third; AUTO moves between them on its own
+const LEVELS = [
+  { sharpness: 2, postFX: true, shadows: true },
+  { sharpness: 1.5, postFX: false, shadows: true },
+  { sharpness: 1, postFX: false, shadows: false },
+  { sharpness: 0.7, postFX: false, shadows: false },
+];
+const LOW_LEVEL = 2;
 
 const { lerp } = THREE.MathUtils;
 const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || window.matchMedia('(pointer: coarse)').matches;
@@ -138,31 +149,6 @@ composer.addPass(bloomPass);
 composer.addPass(gradePass);
 composer.addPass(outputPass);
 
-let qualityMode = 'AUTO'; // AUTO | HIGH | LOW
-let usePostFX = !isMobile;
-
-function applyQuality() {
-  let cap = isMobile ? 1.5 : 2.0;
-  if (qualityMode === 'HIGH') {
-    cap = 2.0;
-    usePostFX = true;
-  } else if (qualityMode === 'LOW') {
-    cap = 1.0;
-    usePostFX = false;
-  } else {
-    usePostFX = !isMobile;
-  }
-  const pr = Math.min(window.devicePixelRatio || 1, cap);
-  renderer.setPixelRatio(pr);
-  renderer.setSize(window.innerWidth, window.innerHeight, false);
-  renderer.shadowMap.enabled = qualityMode !== 'LOW';
-  composer.setPixelRatio(pr);
-  composer.setSize(window.innerWidth, window.innerHeight);
-  bloomPass.resolution.set(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2));
-  btnQuality.textContent = qualityMode;
-}
-applyQuality();
-
 // Core subsystems
 const sound = new SoundEngine();
 const dust = new DustSystem(scene, isMobile ? 70 : 120, isMobile ? 100 : 180);
@@ -172,13 +158,88 @@ const finale = new Finale({ sound, veil: document.getElementById('finale-veil'),
 const trex = new TRexController();
 const leaderboard = new Leaderboard({ autofocus: !isTouchDevice });
 
+let gameState = 'loading'; // then start, playing, paused, gameover
+let qualityMode = 'AUTO'; // AUTO | HIGH | LOW
+let usePostFX = false;
+const autoQuality = new AutoQuality({
+  start: isMobile ? 1 : 0,
+  low: LOW_LEVEL,
+  lowest: LEVELS.length - 1,
+  enough: isMobile ? 45 : 27,
+  remember: isMobile,
+  onChange: () => applyQuality(),
+});
+
+// Stand-ins for the real shadows on the levels without them
+const trexShadow = createShadowDisc(3.4, 7);
+trexShadow.position.set(0, 0.04, 0.4);
+scene.add(trexShadow);
+const shadowDiscs = [trexShadow];
+
+function currentLevel() {
+  return qualityMode === 'HIGH' ? 0 : qualityMode === 'LOW' ? LOW_LEVEL : autoQuality.level;
+}
+
+async function applyQuality() {
+  const level = currentLevel();
+  const { sharpness, postFX, shadows } = LEVELS[level];
+  const pr = Math.min(window.devicePixelRatio || 1, sharpness);
+  renderer.setPixelRatio(pr);
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  if (postFX) {
+    composer.setPixelRatio(pr);
+    composer.setSize(window.innerWidth, window.innerHeight);
+    bloomPass.resolution.set(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2));
+  }
+  disasters.setLite(level >= LOW_LEVEL);
+  finale.setLite(level >= LOW_LEVEL);
+  btnQuality.textContent = qualityMode === 'AUTO' && level >= LOW_LEVEL ? 'AUTO LOW' : qualityMode;
+
+  if (gameState !== 'loading' && (postFX !== usePostFX || shadows !== env.sunLight.castShadow)) {
+    await buildShaders(postFX, shadows);
+    if (level !== currentLevel()) return; // changed again in the meantime
+  }
+  usePostFX = postFX;
+  env.sunLight.castShadow = shadows;
+  for (const disc of shadowDiscs) disc.visible = !shadows;
+  autoQuality.rest(performance.now(), 700);
+}
+
+// Other shadow or post-processing settings need other shaders. Building them takes a phone seconds, so it happens
+// in the background while the game carries on with the old ones.
+async function buildShaders(postFX, shadows) {
+  const { sunLight } = env;
+  const before = sunLight.castShadow;
+  const programs = [];
+  renderer.setRenderTarget(postFX ? composer.renderTarget1 : null); // shaders for the screen and for post-processing differ
+  sunLight.castShadow = shadows;
+  for (const view of [{ scene, camera }, finale]) {
+    for (const material of renderer.compile(view.scene, view.camera)) programs.push(renderer.properties.get(material).currentProgram);
+  }
+  sunLight.castShadow = before;
+  renderer.setRenderTarget(null);
+  while (!programs.every((program) => program.isReady())) {
+    autoQuality.rest(performance.now(), 700);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 // Obstacle Pool (zero GC allocations during gameplay)
 const obstaclePools = { saguaro: [], cluster: [], rock: [], ptero: [] };
 const activeObstacles = [];
 
+function addShadowDisc(mesh, size) {
+  const disc = createShadowDisc(size, size);
+  disc.position.y = 0.05;
+  disc.visible = !env.sunLight.castShadow;
+  mesh.add(disc);
+  shadowDiscs.push(disc);
+}
+
 function buildObstaclePools(rockPrototypes) {
   for (let i = 0; i < 10; i++) {
     const mesh = createSaguaro(2.25, true, i % 2 === 0 ? 2 : 1);
+    addShadowDisc(mesh, 2);
     mesh.visible = false;
     scene.add(mesh);
     obstaclePools.saguaro.push({
@@ -188,6 +249,7 @@ function buildObstaclePools(rockPrototypes) {
   }
   for (let i = 0; i < 8; i++) {
     const mesh = createCactusCluster(0.92);
+    addShadowDisc(mesh, 3.2);
     mesh.visible = false;
     scene.add(mesh);
     obstaclePools.cluster.push({
@@ -197,6 +259,7 @@ function buildObstaclePools(rockPrototypes) {
   }
   for (let i = 0; i < 10; i++) {
     const mesh = createRockCluster(rockPrototypes, 0.92);
+    addShadowDisc(mesh, 4);
     mesh.visible = false;
     scene.add(mesh);
     obstaclePools.rock.push({
@@ -238,7 +301,6 @@ function clearObstacles() {
 }
 
 // Game state
-let gameState = 'loading';
 let distance = 0;
 let startDistance = 0; // chosen in the menus, used by the next run
 let runStartDistance = 0; // where the current run began
@@ -275,7 +337,6 @@ const _camLook = new THREE.Vector3();
 let fpsFrames = 0;
 let fpsAccum = 0;
 let currentFps = 60;
-let lowFpsSeconds = 0;
 
 function isDucking() {
   return !isJumping && (duckHeldKey || duckHeldTouch || duckSwipeTimer > 0);
@@ -604,6 +665,7 @@ btnSound.addEventListener('click', () => {
 
 btnQuality.addEventListener('click', () => {
   qualityMode = qualityMode === 'AUTO' ? 'HIGH' : qualityMode === 'HIGH' ? 'LOW' : 'AUTO';
+  if (qualityMode === 'AUTO') autoQuality.reset();
   applyQuality();
 });
 
@@ -642,44 +704,39 @@ function renderFrame() {
 }
 
 let lastTime = performance.now();
+let usualFrame = 1 / 60; // seconds per frame lately
+let watchedState = '';
 
 function tick(now) {
   requestAnimationFrame(tick);
-  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  const real = Math.max(0, (now - lastTime) / 1000);
   lastTime = now;
-  elapsed += dt;
 
   fpsFrames++;
-  fpsAccum += dt;
+  fpsAccum += real;
   if (fpsAccum >= 0.5) {
     currentFps = Math.round(fpsFrames / fpsAccum);
     fpsFrames = 0;
     fpsAccum = 0;
     fpsPill.textContent = `${currentFps} FPS`;
     fpsPill.classList.remove('hidden');
-
-    if (qualityMode === 'AUTO' && gameState === 'playing') {
-      if (currentFps < 26) {
-        lowFpsSeconds += 0.5;
-        if (lowFpsSeconds >= 1.5) {
-          if (usePostFX) {
-            usePostFX = false;
-          } else if (renderer.getPixelRatio() > 1.0) {
-            renderer.setPixelRatio(1.0);
-            renderer.setSize(window.innerWidth, window.innerHeight, false);
-          }
-        }
-      } else {
-        lowFpsSeconds = 0;
-      }
-    }
   }
 
-  if (strideCheckMode) {
-    renderFrame();
-    return;
-  }
+  if (gameState !== watchedState) autoQuality.rest(now, 1200); // changing screens is always a little bumpy
+  watchedState = gameState;
+  if (qualityMode === 'AUTO' && (gameState === 'start' || gameState === 'playing')) autoQuality.frame(now);
 
+  // A slow device draws few frames, but the game still has to run at full speed, so each frame covers more time.
+  // After a one-off hitch the game waits instead: jumping ahead would run the player into things.
+  usualFrame += (Math.min(real, 0.25) - usualFrame) * 0.1;
+  const time = Math.min(real, THREE.MathUtils.clamp(usualFrame * 1.5, MAX_STEP, MAX_STEP * 3));
+  const steps = Math.max(1, Math.ceil(time / MAX_STEP));
+  elapsed += time;
+  if (!strideCheckMode) for (let i = 0; i < steps; i++) update(time / steps);
+  renderFrame();
+}
+
+function update(dt) {
   roarAge += dt;
 
   if (toastTimer > 0) {
@@ -699,14 +756,10 @@ function tick(now) {
     camera.updateProjectionMatrix();
     camera.position.set(cx, 2.35, cz);
     camera.lookAt(0, 1.85, 0.2);
-    renderFrame();
     return;
   }
 
-  if (gameState === 'paused') {
-    renderFrame();
-    return;
-  }
+  if (gameState === 'paused') return;
 
   if (gameState === 'playing') {
     worldSpeed = speedAt(distance);
@@ -717,7 +770,8 @@ function tick(now) {
     scoreVal.textContent = formatScore(distance);
 
     const todName = env.updateTimeOfDay(distance, dust);
-    todPill.textContent = `${todName} · ${speedMult.toFixed(1)}×`;
+    const todText = `${todName} · ${speedMult.toFixed(1)}×`;
+    if (todPill.textContent !== todText) todPill.textContent = todText;
     disasters.update(dt, worldSpeed, distance, true);
 
     if (distance >= nextMilestone) {
@@ -754,6 +808,8 @@ function tick(now) {
 
     if (duckSwipeTimer > 0) duckSwipeTimer -= dt;
     trex.root.position.set(playerX, playerY, 0);
+    trexShadow.position.x = playerX;
+    trexShadow.scale.setScalar(1 / (1 + playerY * 0.25));
 
     const animState = isJumping ? 'jump' : (isDucking() ? 'duck' : 'run');
     trex.update(dt, animState, worldSpeed, laneTilt, (side) => {
@@ -844,7 +900,6 @@ function tick(now) {
     if (finale.inSpace) {
       sound.setRain(0);
       finale.frame(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
-      renderFrame();
       return;
     }
 
@@ -865,8 +920,6 @@ function tick(now) {
     camera.rotateZ(climb * 0.6);
     shakeCamera(elapsed, disasters.shake);
   }
-
-  renderFrame();
 }
 
 // Debug / verification hook
@@ -886,6 +939,8 @@ window.__DINO_DEBUG__ = {
     todName: env.todName,
     boundBones: trex.boundCount,
     usePostFX,
+    level: currentLevel(),
+    shadows: env.sunLight.castShadow,
   }),
   startGame,
   triggerJump,
@@ -904,6 +959,8 @@ window.__DINO_DEBUG__ = {
   clearObstacles: () => { leaderboard.cancelRun(); clearObstacles(); },
   disasters,
   finale,
+  renderer,
+  scene,
   // Deterministic close-up side-3/4 stride contact sheet helper
   setStrideFrame: (phase) => {
     strideCheckMode = true;
@@ -929,10 +986,7 @@ window.__DINO_DEBUG__ = {
 // The exploding Earth's shaders take a couple of seconds to compile, so do it in the background
 async function prepareFinale() {
   paintTitleGlow(gameoverTitle);
-  renderer.setRenderTarget(usePostFX ? composer.renderTarget1 : null); // shaders differ between the two
-  const compiled = renderer.compileAsync(finale.scene, finale.camera);
-  renderer.setRenderTarget(null);
-  await compiled;
+  await buildShaders(usePostFX, env.sunLight.castShadow);
   if (gameState !== 'start') return;
   finale.warmUp(() => {
     finale.frame(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
@@ -949,22 +1003,24 @@ async function boot() {
     loadingStatus.textContent = 'Loading T. rex & desert rocks…';
     const [_, rocksGltf] = await Promise.all([
       trex.load(gltfLoader, './assets/trex.glb'),
-      gltfLoader.loadAsync('./assets/rocks/namaqualand_rocks_01_1k.gltf').catch(() => null),
+      gltfLoader.loadAsync(`./assets/rocks/${isMobile ? 'rocks_low' : 'namaqualand_rocks_01_1k'}.gltf`).catch(() => null),
       sound.loadSamples('./assets/audio/').catch((err) => console.warn('Some sounds are unavailable:', err)),
     ]);
 
     const rockPrototypes = [];
+    let rockMat = null; // shared by all of them
     if (rocksGltf) {
       rocksGltf.scene.traverse((obj) => {
         if (obj.isMesh) {
           obj.castShadow = true;
           obj.receiveShadow = true;
-          if (obj.material) {
-            obj.material = obj.material.clone();
-            obj.material.color.setHex(0xb8865c);
-            obj.material.roughness = 0.94;
-            obj.material.metalness = 0.0;
+          if (!rockMat) {
+            rockMat = obj.material.clone();
+            rockMat.color.setHex(0xb8865c);
+            rockMat.roughness = 0.94;
+            rockMat.metalness = 0.0;
           }
+          obj.material = rockMat;
           rockPrototypes.push(obj);
         }
       });
@@ -976,6 +1032,7 @@ async function boot() {
     scene.add(trex.root);
     buildObstaclePools(rockPrototypes);
     updateHighScoreUI();
+    applyQuality();
 
     gameState = 'start';
     loadingScreen.classList.add('hidden');

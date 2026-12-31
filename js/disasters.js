@@ -115,6 +115,8 @@ class ParticlePool {
     this.drag = isSmoke ? 1.1 : 1.6;
     this.gravity = isSmoke ? -1.6 : 9; // smoke rises
     this.look.fill(1);
+    this.lite = false; // show only every other puff
+    this.skip = false;
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
@@ -155,6 +157,7 @@ class ParticlePool {
   }
 
   emit(x, y, z, vx, vy, vz, size, life, grow = 0) {
+    if (this.lite && (this.skip = !this.skip)) return;
     const i = this.cursor;
     this.cursor = (i + 1) % this.count;
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
@@ -395,7 +398,8 @@ class Volcano {
       `,
     })));
 
-    this.group.add(this._createPlume(isMobile ? 60 : 110), this._createFountain(isMobile ? 140 : 300));
+    this.puffs = [this._createPlume(isMobile ? 60 : 110), this._createFountain(isMobile ? 140 : 300)];
+    this.group.add(...this.puffs);
 
     this.glow = new THREE.Sprite(new THREE.SpriteMaterial({
       map: glowTex, color: 0xff6a1c, transparent: true, opacity: 0, fog: false, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -559,6 +563,16 @@ export class Disasters {
     }
 
     this.reset();
+  }
+
+  // Thinner rain, fire and smoke and plainer clouds, for devices that can't keep up
+  setLite(lite) {
+    this.fire.lite = this.smoke.lite = lite;
+    this.env.skyUniforms.uLite.value = lite ? 1 : 0;
+    for (const { geometry } of [this.rain.lines, ...this.volcanoes.flatMap((v) => v.puffs)]) {
+      const { count } = geometry.attributes.position;
+      geometry.setDrawRange(0, lite ? count / 2 : count);
+    }
   }
 
   reset() {

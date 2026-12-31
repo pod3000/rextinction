@@ -224,6 +224,7 @@ export class DesertEnvironment {
       uFlash: { value: 0 },
       uFlashDir: { value: new THREE.Vector3(0, 0.3, -1).normalize() },
       uSkyTime: { value: 0 },
+      uLite: { value: 0 },
     };
 
     const skyMat = new THREE.ShaderMaterial({
@@ -249,6 +250,7 @@ export class DesertEnvironment {
         uniform float uStorm;
         uniform float uFlash;
         uniform float uSkyTime;
+        uniform float uLite;
         varying vec3 vWorldDir;
 
         float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -275,7 +277,7 @@ export class DesertEnvironment {
           if (uStorm > 0.001) {
             // A flat deck of storm cloud overhead that rolls in patch by patch and thins into haze at the horizon
             vec2 p = d.xz / (h + 0.16) * 1.3 + vec2(0.05, -0.14) * uSkyTime;
-            float n = billow(p + billow(p * 0.6) * 0.9);
+            float n = billow(uLite > 0.5 ? p : p + billow(p * 0.6) * 0.9);
             vec3 cloud = uStormColor * mix(0.4, 1.6, smoothstep(0.25, 0.75, n));
             float toward = max(dot(d, uFlashDir), 0.0);
             cloud += vec3(0.65, 0.75, 1.0) * uFlash * (0.10 + 1.1 * pow(toward, 14.0)) * (0.35 + n);
@@ -288,6 +290,7 @@ export class DesertEnvironment {
     });
 
     this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(300, 24, 16), skyMat);
+    this.skyDome.renderOrder = 1; // after the ground and props, so sky hidden behind them costs nothing
     this.scene.add(this.skyDome);
 
     const starCount = 320;
@@ -428,6 +431,7 @@ export class DesertEnvironment {
       m.material.opacity = Math.min(fadeIn, fadeOut);
     }
     m.visible = m.material.opacity > 0.001;
+    m.material.transparent = m.material.opacity < 1; // solid mesas hide what's behind them, which is much faster to draw
   }
 
   _recycleMesa(m) {
@@ -507,7 +511,7 @@ export class DesertEnvironment {
 
     diff.colorSpace = THREE.SRGBColorSpace;
     mDiff.colorSpace = THREE.SRGBColorSpace;
-    const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    const maxAniso = Math.min(this.isMobile ? 4 : 8, this.renderer.capabilities.getMaxAnisotropy());
     for (const t of [diff, nor, arm]) {
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.repeat.set(22, 26);

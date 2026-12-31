@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
 
 let _cactusMat = null;
 let _cactusMatDark = null;
@@ -202,6 +203,34 @@ function getCactusMaterials() {
   };
 }
 
+// Bakes a prop's many small parts into one mesh per material, so drawing it takes 2 or 3 steps instead of 20
+function mergeProp(group) {
+  group.updateMatrixWorld(true);
+  const toGroup = group.matrixWorld.clone().invert();
+  const batches = new Map();
+  group.traverse((o) => {
+    if (!o.isMesh) return;
+    const key = `${o.material.uuid} ${o.castShadow} ${o.receiveShadow}`;
+    if (!batches.has(key)) batches.set(key, { mesh: o, geometries: [] });
+    batches.get(key).geometries.push(o.geometry.clone().applyMatrix4(toGroup.clone().multiply(o.matrixWorld)));
+  });
+  group.clear();
+  for (const { mesh, geometries } of batches.values()) {
+    const merged = new THREE.Mesh(mergeGeometries(geometries), mesh.material);
+    merged.castShadow = mesh.castShadow;
+    merged.receiveShadow = mesh.receiveShadow;
+    group.add(merged);
+  }
+  return group;
+}
+
+// A soft dark patch for the ground under something that has no real shadow
+export function createShadowDisc(width, depth) {
+  const disc = new THREE.Mesh(new THREE.PlaneGeometry(width, depth), getPteroMaterials().shadowDiscMat);
+  disc.rotation.x = -Math.PI * 0.5;
+  return disc;
+}
+
 // Deeply pleated 18-rib Saguaro trunk with organic taper, subtle bend & rounded fluted crown
 function createFlutedStem(radiusBottom, radiusTop, height, ribs = 18, bendX = 0) {
   const radialSegs = ribs * 2;
@@ -338,7 +367,7 @@ export function createSaguaro(height = 2.6, withFlowers = true, armCount = 2) {
     }
   }
 
-  return group;
+  return mergeProp(group);
 }
 
 export function createCactusCluster(scale = 1.0) {
@@ -363,7 +392,7 @@ export function createCactusCluster(scale = 1.0) {
   bf.position.z = 0.34 * scale;
   group.add(bf);
 
-  return group;
+  return mergeProp(group);
 }
 
 // Richer Sonoran desert ground detail: prickly-pear paddles, cholla branches & dry desert grass/sagebrush
@@ -421,7 +450,7 @@ export function createDesertShrub(scale = 1.0) {
       g.add(br);
     }
   }
-  return g;
+  return mergeProp(g);
 }
 
 export function createRockCluster(rockPrototypes, scale = 1.0) {
@@ -453,7 +482,8 @@ export function createRockCluster(rockPrototypes, scale = 1.0) {
     rock.receiveShadow = true;
     group.add(rock);
   }
-  return group;
+  // The full rocks are too detailed to copy for every cluster; the phone versions aren't
+  return rockPrototypes[0].geometry.index.count < 10000 ? mergeProp(group) : group;
 }
 
 function getPteroMaterials() {
@@ -497,7 +527,7 @@ function getPteroMaterials() {
 }
 
 export function createPterosaur(scale = 1.0, includeGroundShadow = false) {
-  const { bodyMat, wingMat, beakMat, shadowDiscMat } = getPteroMaterials();
+  const { bodyMat, wingMat, beakMat } = getPteroMaterials();
   const root = new THREE.Group();
   const bodyRoot = new THREE.Group();
   bodyRoot.scale.setScalar(scale);
@@ -585,8 +615,7 @@ export function createPterosaur(scale = 1.0, includeGroundShadow = false) {
 
   let shadowDisc = null;
   if (includeGroundShadow) {
-    shadowDisc = new THREE.Mesh(new THREE.PlaneGeometry(3.4 * scale, 2.2 * scale), shadowDiscMat);
-    shadowDisc.rotation.x = -Math.PI * 0.5;
+    shadowDisc = createShadowDisc(3.4 * scale, 2.2 * scale);
     root.add(shadowDisc);
   }
 

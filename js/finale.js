@@ -178,6 +178,12 @@ export class Finale {
     this.stop();
   }
 
+  // Fewer specks of debris, for devices that can't keep up
+  setLite(lite) {
+    const { count } = this.debris.geometry.attributes.position;
+    this.debris.geometry.setDrawRange(0, lite ? Math.floor(count * 0.45) : count);
+  }
+
   get inSpace() { return this.active && this.time >= SPACE_AT; }
   get exploded() { return this.active && this.time >= BOOM_AT; }
   get titleReady() { return this.active && this.time >= TITLE_AT; }

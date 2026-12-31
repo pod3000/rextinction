@@ -676,6 +676,16 @@ body:not(.ranked) .open-board { display: none; }
   transform: scale(0.95);
 }
 
+/* Blurring what's behind the buttons is too slow for phones, so theirs are a little darker instead */
+@media (pointer: coarse) {
+  .pill, .score-box, .icon-btn, .panel, .touch-pad {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .pill, .score-box, .icon-btn, .touch-pad { background-color: rgba(18, 16, 14, 0.64); }
+  .panel { background-color: rgba(20, 16, 13, 0.82); }
+}
+
 /* Phones in landscape: drop the blurb so the start button stays on screen */
 @media (max-height: 520px) {
   .subtitle { display: none; }
@@ -696,6 +706,13 @@ body:not(.ranked) .open-board { display: none; }
   .hud {
     padding: max(10px, env(safe-area-inset-top)) 10px 8px;
   }
+  /* However long the time of day gets, the pause button has to stay on screen */
+  .hud { gap: 6px; }
+  .hud-left { flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+  .hud-left .pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 5px 10px; font-size: 10px; letter-spacing: 0.05em; }
+  .hud-right { gap: 6px; flex-shrink: 0; }
+  .hud-right .icon-btn { min-width: 36px; padding: 0 8px; }
+  #btn-quality { max-width: 56px; line-height: 1.15; } /* AUTO LOW takes two lines */
   .cur-score { font-size: 16px; }
   .score-box { padding: 5px 10px; }
   .pill { font-size: 10px; padding: 5px 8px; }
