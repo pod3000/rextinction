@@ -5,6 +5,7 @@ const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 const API = LOCAL ? 'http://127.0.0.1:8787' : 'https://rextinction-scores.kaspod3000.workers.dev';
 const PLACES = 100;
 const TIMEOUT_MS = 8000;
+const NO_NAME = '???'; // shown until the player types their letters
 
 const store = {
   get(key) { try { return localStorage.getItem(`rextinction_${key}`) ?? ''; } catch { return ''; } },
@@ -42,7 +43,7 @@ export class Leaderboard {
     this.autofocus = autofocus;
     this.top = null; // [{ name, score }], best first
     this.run = null; // the run being played, if it counts
-    this.result = null; // the last run, if it earned a place: { token, score, rank }
+    this.result = null; // the last run, if it may have earned a place: { token, score, rank }
     this.row = byId('rank-row');
     this.text = byId('rank-text');
     this.form = byId('rank-form');
@@ -52,7 +53,7 @@ export class Leaderboard {
 
     this.form.addEventListener('submit', (e) => { e.preventDefault(); this._submitName(); });
     this.input.addEventListener('input', () => { this.input.value = this.input.value.toUpperCase().replace(/[^A-Z]/g, ''); });
-    this.input.addEventListener('keydown', (e) => { if (e.key === 'Escape') this._show('skipped'); });
+    this.input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { this.input.blur(); this._show('saved'); } });
     this.action.addEventListener('click', () => { if (this.state === 'failed') this._send(); else this._ask(); });
     for (const button of document.querySelectorAll('.open-board')) button.addEventListener('click', () => this.openBoard());
     byId('btn-board-close').addEventListener('click', () => this.closeBoard());
@@ -87,13 +88,12 @@ export class Leaderboard {
     const { run } = this;
     if (!run) return;
     await run.ready;
-    if (this.run !== run || !run.token) return; // a new run has already begun, or the server is unreachable
+    if (!run.token) return; // the server is unreachable
     if (score < 1 || score <= Number(store.get('best'))) return;
-    const rank = this.top.filter((entry) => entry.score >= score).length + 1;
-    if (rank > PLACES) return;
-    this.result = { token: run.token, score, rank };
-    if (store.get('name')) this._send();
-    else this._ask();
+    if (this.top.filter((entry) => entry.score >= score).length >= PLACES) return;
+    const result = { token: run.token, score, rank: null };
+    if (this.run === run) this.result = result; // otherwise a new run has already begun: save this one quietly
+    this._send(result); // before asking for letters, so the place shown is real and can't be lost
   }
 
   focusEntry() {
@@ -110,6 +110,7 @@ export class Leaderboard {
     const list = byId('board-list');
     list.scrollTop = 0;
     list.focus();
+    this.load(); // others may have scored since
   }
 
   closeBoard() { this.board.classList.add('hidden'); }
@@ -122,7 +123,7 @@ export class Leaderboard {
   }
 
   _submitName() {
-    if (this.input.value.length === 0) this._show('skipped');
+    if (this.input.value.length === 0) this._show('saved');
     else if (this.input.value.length < 3) this._show('asking', 'Type all 3 letters:');
     else {
       store.set('name', this.input.value);
@@ -131,17 +132,17 @@ export class Leaderboard {
     }
   }
 
-  async _send() {
-    const { result } = this;
-    const name = store.get('name');
-    this._show('sending');
+  async _send(result = this.result) {
+    const name = store.get('name') || NO_NAME;
+    if (this.result === result) this._show('sending');
     try {
       const { rank, top } = await call('/scores', { token: result.token, player: playerId(), name, score: result.score });
       store.set('best', String(result.score));
       this._setTop(top);
       if (this.result !== result) return;
       result.rank = rank;
-      this._show(rank ? 'saved' : 'none');
+      if (rank && name === NO_NAME) this._ask();
+      else this._show(rank ? 'saved' : 'none');
     } catch (err) {
       if (this.result !== result) return;
       this._show(err.message === 'run' ? 'refused' : 'failed');
@@ -150,11 +151,11 @@ export class Leaderboard {
 
   _show(state, prompt = 'Your 3 letters:') {
     this.state = state;
-    const place = this.result && (this.result.rank === 1 ? 'NEW WORLD RECORD' : `#${this.result.rank} IN THE WORLD`);
+    const place = this.result?.rank === 1 ? 'NEW WORLD RECORD' : `#${this.result?.rank} IN THE WORLD`;
     this.text.textContent = {
       asking: `${place}! ${prompt}`,
-      sending: `${place}! Saving…`,
-      saved: `${place} AS ${store.get('name')}`,
+      sending: 'Saving your score…',
+      saved: `${place} AS ${store.get('name') || NO_NAME}`,
       failed: "Couldn't save your world ranking.",
       refused: "This run couldn't be ranked.",
     }[state] ?? '';
@@ -171,7 +172,7 @@ export class Leaderboard {
     byId('start-world-best').textContent = best ? `World Best: ${best.score} m by ${best.name}` : 'World Best: nobody yet';
     byId('final-world-best').textContent = best ? `${best.score} m` : '–';
 
-    const name = store.get('name'), score = Number(store.get('best'));
+    const name = store.get('name') || NO_NAME, score = Number(store.get('best'));
     const mine = top.findIndex((entry) => entry.name === name && entry.score === score);
     byId('board-list').replaceChildren(...top.map((entry, i) => {
       const item = document.createElement('li');

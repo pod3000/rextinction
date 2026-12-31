@@ -4,7 +4,7 @@ A small [Cloudflare Worker](https://developers.cloudflare.com/workers/) with a D
 
 ## What it stores
 
-For each player on the list: three letters they picked, their best distance, a random id made by their browser, and the time. No accounts, emails, or IP addresses.
+For each player on the list: three letters they picked (or ??? if they didn't), their best distance, a random id made by their browser, and the time. No accounts, emails, or IP addresses.
 
 ## How fake scores are blocked
 

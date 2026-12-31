@@ -3,6 +3,8 @@
 //   GET  /scores                                -> { top }
 //   POST /runs                                  -> { token, top }   when a run starts
 //   POST /scores { token, player, name, score } -> { rank, top }    when it ends; rank is null outside the top
+//
+// Scores are saved the moment a run ends, under ??? until the player types three letters.
 
 const KEEP = 100; // places in the ranking
 const ORIGINS = ['https://pod3000.github.io', 'http://localhost:8080', 'http://127.0.0.1:8080'];
@@ -56,7 +58,7 @@ async function readTop(db) {
 async function saveScore(env, body) {
   const { token, player, name, score } = body ?? {};
   if (typeof token !== 'string' || typeof player !== 'string' || !/^[0-9a-f-]{36}$/.test(player)
-    || typeof name !== 'string' || !/^[A-Z]{3}$/.test(name)
+    || typeof name !== 'string' || !/^([A-Z]{3}|\?{3})$/.test(name)
     || !Number.isInteger(score) || score < 1 || score > 999999) return [400, { error: 'bad request' }];
 
   const run = await readToken(env.RUN_SECRET, token);
@@ -69,7 +71,8 @@ async function saveScore(env, body) {
     results = await env.DB.batch([
       // One place per player: their best run. The same run may be sent again to change its name.
       env.DB.prepare(`INSERT INTO scores (player, name, score, run, created) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT (player) DO UPDATE SET name = excluded.name, score = excluded.score, run = excluded.run, created = excluded.created
+        ON CONFLICT (player) DO UPDATE SET name = excluded.name, score = excluded.score, run = excluded.run,
+          created = CASE WHEN excluded.run = scores.run THEN scores.created ELSE excluded.created END
         WHERE excluded.score > scores.score OR (excluded.run = scores.run AND excluded.score = scores.score)`)
         .bind(player, name, score, run.id, Date.now()),
       env.DB.prepare('DELETE FROM scores WHERE player NOT IN (SELECT player FROM scores ORDER BY score DESC, created LIMIT ?)').bind(KEEP),
