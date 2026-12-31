@@ -706,13 +706,13 @@ body:not(.ranked) .open-board { display: none; }
   .hud {
     padding: max(10px, env(safe-area-inset-top)) 10px 8px;
   }
-  /* However long the time of day gets, the pause button has to stay on screen */
-  .hud { gap: 6px; }
-  .hud-left { flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
-  .hud-left .pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 5px 10px; font-size: 10px; letter-spacing: 0.05em; }
-  .hud-right { gap: 6px; flex-shrink: 0; }
-  .hud-right .icon-btn { min-width: 36px; padding: 0 8px; }
-  #btn-quality { max-width: 56px; line-height: 1.15; } /* AUTO LOW takes two lines */
+  /* Two rows: score and buttons, then time of day and frame rate. Side by side they don't fit. */
+  .hud { flex-direction: column-reverse; align-items: stretch; gap: 6px; }
+  .hud-left { flex-wrap: wrap; gap: 6px; }
+  .hud-left .pill { padding: 4px 10px; font-size: 11px; }
+  .hud-right .score-box { margin-right: auto; text-align: left; }
+  #btn-quality { max-width: 64px; line-height: 1.15; } /* AUTO LOW takes two lines */
+  .milestone-toast { top: calc(max(10px, env(safe-area-inset-top)) + 88px); }
   .cur-score { font-size: 16px; }
   .score-box { padding: 5px 10px; }
   .pill { font-size: 10px; padding: 5px 8px; }

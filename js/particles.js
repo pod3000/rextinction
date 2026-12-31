@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 
+// For canvases that become textures: kept in ordinary memory, because colors copied straight from one graphics
+// surface to another can come out too bright on some phones
+export const CPU_CANVAS = { willReadFrequently: true };
+
 // Multi-lobe organic billowing dust cloud texture (guaranteed 0 alpha at all edges — zero blocky squares!)
 function createDustCloudTexture() {
   const s = 256;
   const c = document.createElement('canvas');
   c.width = s; c.height = s;
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', CPU_CANVAS);
   ctx.clearRect(0, 0, s, s);
 
   const lobes = [
@@ -48,7 +52,7 @@ function createGravelFleckTexture() {
   const s = 64;
   const c = document.createElement('canvas');
   c.width = s; c.height = s;
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', CPU_CANVAS);
   const g = ctx.createRadialGradient(32, 32, 3, 32, 32, 26);
   g.addColorStop(0.0, 'rgba(92, 64, 38, 1.0)');
   g.addColorStop(0.55, 'rgba(116, 82, 48, 0.85)');

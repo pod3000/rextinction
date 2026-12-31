@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
+import { CPU_CANVAS } from './particles.js';
 
 let _cactusMat = null;
 let _cactusMatDark = null;
@@ -15,23 +16,13 @@ let _shadowDiscMat = null;
 // High-craft 512x512 procedural Sonoran Saguaro PBR textures: dusty olive-grey albedo, true tangent-space normalMap, roughnessMap
 function createSaguaroPBRTextures() {
   const w = 512, h = 512;
-  const alb = document.createElement('canvas');
-  alb.width = w; alb.height = h;
-  const actx = alb.getContext('2d');
-
-  const nor = document.createElement('canvas');
-  nor.width = w; nor.height = h;
-  const nctx = nor.getContext('2d');
-
-  const rgh = document.createElement('canvas');
-  rgh.width = w; rgh.height = h;
-  const rctx = rgh.getContext('2d');
-
   const ribs = 18;
   const heightField = new Float32Array(w * h);
 
-  const aImg = actx.createImageData(w, h);
-  const rImg = rctx.createImageData(w, h);
+  // Plain pixels rather than canvases, whose colors can come out too bright on some phones and leave the cacti white
+  const albedo = new Uint8Array(w * h * 4);
+  const rough = new Uint8Array(w * h * 4);
+  const normals = new Uint8Array(w * h * 4);
 
   // Deterministic pseudo-noise for organic desert dust mottling
   function hash(x, y) {
@@ -68,18 +59,29 @@ function createSaguaroPBRTextures() {
       }
 
       const idx = (y * w + x) * 4;
-      aImg.data[idx] = Math.max(0, Math.min(255, r));
-      aImg.data[idx + 1] = Math.max(0, Math.min(255, g));
-      aImg.data[idx + 2] = Math.max(0, Math.min(255, b));
-      aImg.data[idx + 3] = 255;
+      albedo[idx] = Math.max(0, Math.min(255, r));
+      albedo[idx + 1] = Math.max(0, Math.min(255, g));
+      albedo[idx + 2] = Math.max(0, Math.min(255, b));
+      albedo[idx + 3] = 255;
 
       const rv = Math.max(150, Math.min(248, Math.round(225 - ridge * 35 + grain * 45)));
-      rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = rv;
-      rImg.data[idx + 3] = 255;
+      rough[idx] = rough[idx + 1] = rough[idx + 2] = rv;
+      rough[idx + 3] = 255;
     }
   }
-  actx.putImageData(aImg, 0, 0);
-  rctx.putImageData(rImg, 0, 0);
+
+  // Blends a color into the pixels around (cx, cy). distance(x, y): how far a pixel is outside the shape
+  function paint(cx, cy, reach, [r, g, b], alpha, distance) {
+    for (let y = Math.max(0, cy - reach); y <= Math.min(h - 1, cy + reach); y++) {
+      for (let x = Math.max(0, cx - reach); x <= Math.min(w - 1, cx + reach); x++) {
+        const k = alpha * THREE.MathUtils.clamp(0.5 - distance(x + 0.5 - cx, y + 0.5 - cy), 0, 1);
+        const idx = (y * w + x) * 4;
+        albedo[idx] += (r - albedo[idx]) * k;
+        albedo[idx + 1] += (g - albedo[idx + 1]) * k;
+        albedo[idx + 2] += (b - albedo[idx + 2]) * k;
+      }
+    }
+  }
 
   // Fine pale-tan/silver spine areoles & tiny radiating needle tufts along every rib crest
   for (let i = 0; i < ribs; i++) {
@@ -87,19 +89,15 @@ function createSaguaroPBRTextures() {
     for (let y = 10; y < h - 10; y += 22) {
       const jy = y + ((i * 7) % 9);
       // Fuzzy tan areole cushion
-      actx.fillStyle = 'rgba(218, 206, 178, 0.85)';
-      actx.beginPath();
-      actx.arc(rx, jy, 2.3, 0, Math.PI * 2);
-      actx.fill();
+      paint(rx, jy, 4, [218, 206, 178], 0.85, (x, y) => Math.hypot(x, y) - 2.3);
       // Fine radiating spines
-      actx.strokeStyle = 'rgba(236, 228, 204, 0.62)';
-      actx.lineWidth = 0.9;
       for (let s = 0; s < 5; s++) {
         const ang = (s / 5) * Math.PI * 2 + i * 0.4;
-        actx.beginPath();
-        actx.moveTo(rx, jy);
-        actx.lineTo(rx + Math.cos(ang) * 6.5, jy + Math.sin(ang) * 6.5);
-        actx.stroke();
+        const dirX = Math.cos(ang), dirY = Math.sin(ang);
+        paint(rx, jy, 8, [236, 228, 204], 0.62, (x, y) => {
+          const along = THREE.MathUtils.clamp(x * dirX + y * dirY, 0, 6.5);
+          return Math.hypot(x - dirX * along, y - dirY * along) - 0.45;
+        });
       }
       // Bump up heightfield at areole
       if (jy >= 0 && jy < h) heightField[jy * w + (rx % w)] = 1.0;
@@ -107,7 +105,6 @@ function createSaguaroPBRTextures() {
   }
 
   // Compute tangent-space normal map from heightField
-  const nImg = nctx.createImageData(w, h);
   const strength = 5.5;
   for (let y = 0; y < h; y++) {
     const ym = (y - 1 + h) % h;
@@ -121,26 +118,30 @@ function createSaguaroPBRTextures() {
       const len = Math.hypot(nx, ny, nz) || 1.0;
       nx /= len; ny /= len; nz /= len;
       const idx = (y * w + x) * 4;
-      nImg.data[idx] = Math.round((nx * 0.5 + 0.5) * 255);
-      nImg.data[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
-      nImg.data[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
-      nImg.data[idx + 3] = 255;
+      normals[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      normals[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      normals[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      normals[idx + 3] = 255;
     }
   }
-  nctx.putImageData(nImg, 0, 0);
 
-  const map = new THREE.CanvasTexture(alb);
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  function toTexture(pixels) {
+    // The first row of the arrays is the top of the cactus, but textures start at the bottom
+    const flipped = new Uint8Array(pixels.length);
+    for (let y = 0; y < h; y++) flipped.set(pixels.subarray(y * w * 4, (y + 1) * w * 4), (h - 1 - y) * w * 4);
+    const tex = new THREE.DataTexture(flipped, w, h);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1, 1.5);
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = true;
+    tex.needsUpdate = true;
+    return tex;
+  }
+  const map = toTexture(albedo);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.repeat.set(1, 1.5);
-
-  const normalMap = new THREE.CanvasTexture(nor);
-  normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
-  normalMap.repeat.set(1, 1.5);
-
-  const roughnessMap = new THREE.CanvasTexture(rgh);
-  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
-  roughnessMap.repeat.set(1, 1.5);
+  const normalMap = toTexture(normals);
+  const roughnessMap = toTexture(rough);
 
   return { map, normalMap, roughnessMap };
 }
@@ -162,7 +163,11 @@ function getCactusMaterials() {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <dithering_fragment>',
         `
-        float rim = pow(1.0 - max(dot(normalize(vNormal), normalize(vViewPosition)), 0.0), 3.0);
+        float rim = clamp(1.0 - dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0);
+        rim *= rim * rim;
+        #ifdef USE_FOG
+          rim *= 1.0 - fogFactor; // haze hides it like everything else
+        #endif
         gl_FragColor.rgb += vec3(0.24, 0.23, 0.16) * rim;
         #include <dithering_fragment>
         `
@@ -490,7 +495,7 @@ function getPteroMaterials() {
   if (!_pteroBodyMat) {
     const c = document.createElement('canvas');
     c.width = 256; c.height = 128;
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d', CPU_CANVAS);
     const grad = ctx.createLinearGradient(0, 0, 256, 128);
     grad.addColorStop(0, '#785a40');
     grad.addColorStop(0.55, '#9e7c58');
@@ -514,7 +519,7 @@ function getPteroMaterials() {
 
     const sc = document.createElement('canvas');
     sc.width = 64; sc.height = 64;
-    const sctx = sc.getContext('2d');
+    const sctx = sc.getContext('2d', CPU_CANVAS);
     const sg = sctx.createRadialGradient(32, 32, 4, 32, 32, 30);
     sg.addColorStop(0, 'rgba(15, 10, 5, 0.42)');
     sg.addColorStop(1, 'rgba(15, 10, 5, 0.0)');

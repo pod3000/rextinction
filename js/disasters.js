@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { duneHeight } from './environment.js';
+import { CPU_CANVAS } from './particles.js';
 
 // Storms, lightning, erupting volcanoes and burning asteroids.
 // All of it is scenery: nothing here ever lands in the running lanes.
@@ -78,7 +79,7 @@ function createBurningRockMaterial() {
 function createGlowTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', CPU_CANVAS);
   const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
   for (let i = 0; i <= 10; i++) g.addColorStop(i / 10, `rgba(255, 255, 255, ${Math.pow(1 - i / 10, 2.6)})`);
   ctx.fillStyle = g;
@@ -89,7 +90,7 @@ function createGlowTexture() {
 function createScorchTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', CPU_CANVAS);
   const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 62);
   g.addColorStop(0, 'rgba(255, 150, 40, 1)');
   g.addColorStop(0.16, 'rgba(200, 60, 10, 1)');

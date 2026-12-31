@@ -868,12 +868,14 @@ function update(dt) {
 
     // Heroic lower, closer 3/4 chase camera (T. rex bigger in frame, open jaw & legs clearly visible, track readable!)
     const isPortrait = window.innerHeight > window.innerWidth;
-    const camDist = isPortrait ? 10.2 : 7.5;
-    const camSide = isPortrait ? 2.5 : 3.65;
-    const camHeight = (isPortrait ? 3.55 : 2.75) + playerY * 0.28 - (isDucking() ? 0.35 : 0);
+    const camDist = isPortrait ? 11.4 : 7.5;
+    const camHeight = (isPortrait ? 3.9 : 2.75) + playerY * 0.28 - (isDucking() ? 0.35 : 0);
+    // An upright phone only sees a narrow strip, so there the camera follows the T. rex across the lanes more closely
+    const camX = isPortrait ? playerX * 0.75 + 1.8 : playerX * 0.58 + 3.65;
+    const lookX = isPortrait ? playerX * 0.5 - 0.35 : playerX * 0.32;
 
     // Speed-linked FOV kick + subtle footfall micro-shake
-    const targetFov = (isPortrait ? 56 : 50) + Math.min(7.5, (speedMult - 1.0) * 6.5);
+    const targetFov = (isPortrait ? 60 : 50) + Math.min(7.5, (speedMult - 1.0) * 6.5);
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
       camera.updateProjectionMatrix();
@@ -883,9 +885,9 @@ function update(dt) {
     const sx = stepShake > 0 ? (Math.random() - 0.5) * stepShake * 0.35 : 0;
     const sy = stepShake > 0 ? (Math.random() - 0.5) * stepShake * 0.45 : 0;
 
-    _camTarget.set(playerX * 0.58 + camSide + sx, camHeight + sy, camDist);
+    _camTarget.set(camX + sx, camHeight + sy, camDist);
     camera.position.lerp(_camTarget, Math.min(1, dt * 8.0));
-    _camLook.set(playerX * 0.32, 1.85 + playerY * 0.24, -7.2);
+    _camLook.set(lookX, 1.85 + playerY * 0.24, -7.2);
     camera.lookAt(_camLook);
 
     // The roar rattles the view for as long as it's loud

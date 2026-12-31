@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createSaguaro, createDesertShrub, createRockCluster, createPterosaur, animatePterosaur } from './props.js';
+import { CPU_CANVAS } from './particles.js';
 
 const TOD_PRESETS = [
   {
@@ -90,7 +91,7 @@ export function duneHeight(x, z) {
 function createCloudTexture() {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 128;
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', CPU_CANVAS);
   const puffs = [
     [62, 82, 36], [100, 62, 46], [146, 60, 44], [186, 78, 34], [124, 86, 38],
   ];
