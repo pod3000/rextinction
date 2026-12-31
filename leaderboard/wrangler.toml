@@ -1,0 +1,8 @@
+name = "rextinction-scores"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "rextinction-scores"
+database_id = "b7371d1b-a950-43d8-8ad0-358f5090cf74"

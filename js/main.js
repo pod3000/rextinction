@@ -13,6 +13,7 @@ import { TRexController } from './trex.js';
 import { DesertEnvironment } from './environment.js';
 import { Disasters } from './disasters.js';
 import { Finale, paintTitleGlow } from './finale.js';
+import { Leaderboard } from './leaderboard.js';
 
 const STORAGE_HI_KEY = 'dino_run_3d_hi_score_v1';
 const LANES = [-3.2, 0, 3.2];
@@ -169,6 +170,7 @@ const env = new DesertEnvironment(scene, renderer, isMobile);
 const disasters = new Disasters({ scene, camera, renderer, env, sound, isMobile });
 const finale = new Finale({ sound, veil: document.getElementById('finale-veil'), isMobile });
 const trex = new TRexController();
+const leaderboard = new Leaderboard({ autofocus: !isTouchDevice });
 
 // Obstacle Pool (zero GC allocations during gameplay)
 const obstaclePools = { saguaro: [], cluster: [], rock: [], ptero: [] };
@@ -283,6 +285,7 @@ function formatScore(n) {
   return String(Math.floor(n)).padStart(5, '0');
 }
 
+// The ranking server knows this curve too: change it in leaderboard/worker.js as well
 function speedAt(meters) {
   return BASE_SPEED + meters * 0.0115;
 }
@@ -409,6 +412,7 @@ function startGame() {
 
   gameState = 'playing';
   runStartDistance = startDistance;
+  leaderboard.startRun(runStartDistance === 0);
   distance = startDistance;
   worldSpeed = speedAt(distance);
   maxSpeedMult = worldSpeed / BASE_SPEED;
@@ -461,6 +465,7 @@ function triggerGameOver() {
     try { localStorage.setItem(STORAGE_HI_KEY, String(highScore)); } catch {}
   }
   updateHighScoreUI();
+  leaderboard.endRun(finalDist);
 
   finalScoreEl.textContent = String(finalDist);
   finalHiEl.textContent = String(Math.floor(highScore));
@@ -478,6 +483,7 @@ function triggerGameOver() {
 function advanceGameOver() {
   if (finale.time < 0.8) return; // a late, panicked jump press isn't a request to skip
   if (!finale.exploded) finale.skip();
+  else if (finale.titleReady && leaderboard.asking) leaderboard.focusEntry(); // don't lose a ranked run to a stray key
   else if (finale.titleReady) startGame();
 }
 
@@ -496,6 +502,11 @@ function togglePause() {
 
 // Keyboard input
 window.addEventListener('keydown', (e) => {
+  if (leaderboard.boardOpen) {
+    if (['Escape', 'Enter', ' '].includes(e.key)) { e.preventDefault(); leaderboard.closeBoard(); }
+    return;
+  }
+  if (e.target.id === 'rank-name') return;
   // While typing a start distance, keys belong to the field; Enter or Space starts the run
   if (e.target instanceof HTMLInputElement) {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -826,7 +837,10 @@ function tick(now) {
     shakeCamera(elapsed, disasters.shake * 1.4);
   } else if (gameState === 'gameover') {
     finale.update(dt);
-    if (finale.titleReady) gameoverScreen.classList.remove('hidden');
+    if (finale.titleReady && gameoverScreen.classList.contains('hidden')) {
+      gameoverScreen.classList.remove('hidden');
+      leaderboard.shown();
+    }
     if (finale.inSpace) {
       sound.setRain(0);
       finale.frame(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
@@ -877,8 +891,9 @@ window.__DINO_DEBUG__ = {
   triggerJump,
   setDuck: (v) => { duckHeldKey = !!v; },
   shiftLane,
-  setDistance: (m) => { distance = m; env.updateTimeOfDay(distance, dust); },
+  setDistance: (m) => { leaderboard.cancelRun(); distance = m; env.updateTimeOfDay(distance, dust); },
   spawnTestObstacle: (type, z = -12, lane = 1) => {
+    leaderboard.cancelRun();
     const o = acquireObstacle(type);
     if (o) {
       o.lane = lane;
@@ -886,7 +901,7 @@ window.__DINO_DEBUG__ = {
     }
     return !!o;
   },
-  clearObstacles,
+  clearObstacles: () => { leaderboard.cancelRun(); clearObstacles(); },
   disasters,
   finale,
   // Deterministic close-up side-3/4 stride contact sheet helper
@@ -969,6 +984,7 @@ async function boot() {
     lastTime = performance.now();
     requestAnimationFrame(tick);
     prepareFinale();
+    leaderboard.load();
   } catch (err) {
     console.error('Boot failed:', err);
     loadingStatus.textContent = 'Failed to load assets: ' + err.message;

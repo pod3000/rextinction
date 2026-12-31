@@ -14,6 +14,10 @@ Based on the original [Dino Run 3D](https://github.com/inetzombie/dino-run-3d) b
 - **Pause:** P or Escape
 - **After a crash:** Space or tap skips to the explosion, then again to run; R restarts at once
 
+## World ranking
+
+Runs from 0 m can earn a place in the world top 100. The server behind it is in [leaderboard/](leaderboard/README.md).
+
 ## Run locally
 
 The GitHub publishing connector used for this repository only accepts text, so the binary game assets are stored as encoded text in `.deploy/`. Restore the original files, then serve the folder:

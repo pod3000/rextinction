@@ -66,9 +66,12 @@
         <input id="start-at-menu" class="start-at-input" type="text" inputmode="numeric" maxlength="5" value="0" autocomplete="off" />
         <span>m</span>
       </div>
-      <div class="start-at-note hidden">Only runs from 0 m count toward your best</div>
+      <div class="start-at-note hidden">Only runs from 0 m count as high scores</div>
       <button id="btn-start" class="primary-btn">RUN NOW</button>
-      <div id="start-hi" class="start-hi hidden">Best Run: <strong id="start-hi-val">0</strong> m</div>
+      <div class="start-bests">
+        <div id="start-hi" class="start-hi hidden">Your Best: <strong id="start-hi-val">0</strong> m</div>
+        <button id="start-world-best" class="text-link open-board"></button>
+      </div>
     </div>
     <div class="credits-bar">
       T. rex by LasquetiSpice (CC-BY 4.0) · Sky, Sand &amp; Rocks via Poly Haven (CC0) · Three.js (MIT)
@@ -93,20 +96,32 @@
   <div id="gameover-screen" class="overlay gameover-overlay hidden">
     <h1 class="gameover-title">GAME OVER</h1>
     <div class="panel gameover-panel">
-      <div id="new-record-badge" class="record-badge hidden">★ NEW HIGH SCORE ★</div>
+      <div id="new-record-badge" class="record-badge hidden">★ NEW PERSONAL BEST ★</div>
+      <div id="rank-row" class="rank-row hidden">
+        <label id="rank-text" for="rank-name" role="status"></label>
+        <form id="rank-form" class="rank-form">
+          <input id="rank-name" type="text" maxlength="3" placeholder="AAA" autocapitalize="characters" autocomplete="off" spellcheck="false" />
+          <button class="rank-save">SAVE</button>
+        </form>
+        <button id="btn-rank-action" class="text-link"></button>
+      </div>
       <div class="stats-row">
         <div class="stat">
           <div class="stat-label">DISTANCE</div>
           <div class="stat-value"><span id="final-score">0</span> m</div>
         </div>
         <div class="stat">
-          <div class="stat-label">BEST</div>
+          <div class="stat-label">YOUR BEST</div>
           <div class="stat-value"><span id="final-hi">0</span> m</div>
         </div>
         <div class="stat">
           <div class="stat-label">TOP SPEED</div>
           <div class="stat-value"><span id="final-speed">1.0</span>×</div>
         </div>
+        <button class="stat world-stat open-board" title="See the top 100">
+          <span class="stat-label">WORLD BEST ›</span>
+          <span id="final-world-best" class="stat-value"></span>
+        </button>
       </div>
       <div class="gameover-actions">
         <div class="start-at">
@@ -116,7 +131,17 @@
         </div>
         <button id="btn-restart" class="primary-btn">PLAY AGAIN</button>
       </div>
-      <div class="start-at-note hidden">Only runs from 0 m count toward your best</div>
+      <div class="start-at-note hidden">Only runs from 0 m count as high scores</div>
+    </div>
+  </div>
+
+  <!-- World ranking -->
+  <div id="board-screen" class="overlay hidden">
+    <div class="panel board-panel">
+      <h2>WORLD TOP 100</h2>
+      <p id="board-empty" class="board-empty">Nobody has made it onto the list yet.</p>
+      <ol id="board-list" class="board-list" tabindex="-1"></ol>
+      <button id="btn-board-close" class="secondary-btn">CLOSE</button>
     </div>
   </div>
 
