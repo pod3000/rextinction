@@ -110,6 +110,47 @@ function createShardGeometry(detail, plates) {
   return geo;
 }
 
+// The fiery glow behind "GAME OVER", painted once as a picture. As a CSS text-shadow it freezes Firefox for
+// over a second at 4K, because the blur is redone at every step of the title's zoom.
+const GLOW_MARGIN = 110; // px of room around the letters for the glow to fade out in
+export function paintTitleGlow(title) {
+  const style = getComputedStyle(title);
+  const size = parseFloat(style.fontSize), spacing = parseFloat(style.letterSpacing) || 0;
+  const scale = Math.min(window.devicePixelRatio || 1, 2);
+  const key = `${size} ${scale}`;
+  const canvas = title.querySelector('canvas') ?? title.appendChild(document.createElement('canvas'));
+  if (canvas.dataset.key === key) return;
+  canvas.dataset.key = key;
+
+  // Just the letters first, placed one by one because Safari's canvas may lack letter spacing
+  const letters = document.createElement('canvas');
+  const pen = letters.getContext('2d');
+  const text = title.textContent;
+  const font = `${style.fontWeight} ${size}px ${style.fontFamily}`;
+  pen.font = font;
+  const { width, fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent } = pen.measureText(text);
+  canvas.width = letters.width = Math.ceil((width + spacing * text.length + GLOW_MARGIN * 2) * scale);
+  canvas.height = letters.height = Math.ceil((size + GLOW_MARGIN * 2) * scale);
+  canvas.style.cssText = `left: ${-GLOW_MARGIN}px; top: ${-GLOW_MARGIN}px; width: ${canvas.width / scale}px; height: ${canvas.height / scale}px`;
+  pen.font = font; // resizing a canvas resets it
+  pen.scale(scale, scale);
+  pen.translate(GLOW_MARGIN, GLOW_MARGIN + (size - ascent - descent) / 2 + ascent);
+  for (let i = 0; i < text.length; i++) {
+    const x = pen.measureText(text.slice(0, i + 1)).width - pen.measureText(text[i]).width; // keeps the font's kerning
+    pen.fillText(text[i], x + spacing * i, 0);
+  }
+
+  // Then only their shadows, with the letters themselves out of sight to the left
+  const ctx = canvas.getContext('2d');
+  ctx.shadowOffsetX = canvas.width * 2;
+  for (const [y, blur, color] of [[6, 0, 'rgba(120, 24, 4, 0.9)'], [0, 60, 'rgba(255, 90, 20, 0.85)'], [0, 18, 'rgba(255, 170, 60, 0.95)']]) {
+    ctx.shadowColor = color;
+    ctx.shadowBlur = blur * scale;
+    ctx.shadowOffsetY = y * scale;
+    ctx.drawImage(letters, -canvas.width * 2, 0);
+  }
+}
+
 export class Finale {
   // veil: a full-screen element used for the cloud bank and the flash
   constructor({ sound, veil, isMobile }) {

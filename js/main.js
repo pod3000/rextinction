@@ -12,7 +12,7 @@ import { createSaguaro, createCactusCluster, createRockCluster, createPterosaur,
 import { TRexController } from './trex.js';
 import { DesertEnvironment } from './environment.js';
 import { Disasters } from './disasters.js';
-import { Finale } from './finale.js';
+import { Finale, paintTitleGlow } from './finale.js';
 
 const STORAGE_HI_KEY = 'dino_run_3d_hi_score_v1';
 const LANES = [-3.2, 0, 3.2];
@@ -87,6 +87,7 @@ const startHi = document.getElementById('start-hi');
 const startHiVal = document.getElementById('start-hi-val');
 const pauseScreen = document.getElementById('pause-screen');
 const gameoverScreen = document.getElementById('gameover-screen');
+const gameoverTitle = gameoverScreen.querySelector('.gameover-title');
 const finalScoreEl = document.getElementById('final-score');
 const finalHiEl = document.getElementById('final-hi');
 const finalSpeedEl = document.getElementById('final-speed');
@@ -603,6 +604,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   applyQuality();
+  paintTitleGlow(gameoverTitle);
 });
 
 // time: seconds on any steady clock. strength: 1 is a full roar.
@@ -911,6 +913,7 @@ window.__DINO_DEBUG__ = {
 
 // The exploding Earth's shaders take a couple of seconds to compile, so do it in the background
 async function prepareFinale() {
+  paintTitleGlow(gameoverTitle);
   renderer.setRenderTarget(usePostFX ? composer.renderTarget1 : null); // shaders differ between the two
   const compiled = renderer.compileAsync(finale.scene, finale.camera);
   renderer.setRenderTarget(null);
